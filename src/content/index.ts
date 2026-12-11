@@ -1,8 +1,10 @@
 // Content script on https://msrc.microsoft.com/report/* (top frame, document_start).
-// Publishes this tab's MSAL login to the service worker, and presses the
-// portal's "Sign in" button for a background re-login. It only reads the
-// portal's storage: the portal keeps its cache encrypted in localStorage under
-// a per-browser-session key, so a tab can no longer be seeded from outside.
+// Publishes this tab's MSAL login to the service worker, presses the portal's
+// "Sign in" button for a background re-login, and gives a signed-out portal the
+// dashboard's login. The portal keeps its cache encrypted in localStorage under
+// a per-browser-session key (a cookie), so its own login is gone after every
+// browser restart. Its MSAL also accepts plain entries, which is how the
+// stored login is handed over.
 import { send, type Msg } from "../shared/protocol";
 import { isMsalKey, readMsalCache } from "../shared/msal";
 import { MSRC_ORIGIN } from "../shared/urls";
@@ -31,6 +33,25 @@ async function readMsal(): Promise<Record<string, string>> {
   return hasRefreshToken(live) ? live : { ...(await readMsalCache(msalItems(sessionStorage), "")), ...live };
 }
 
+/** Before the portal's scripts start: if this tab has no readable login, write
+ *  the dashboard's stored one as plain entries. Entries the portal can no
+ *  longer decrypt are replaced; a live login is never touched. */
+async function seed(): Promise<void> {
+  if (hasRefreshToken(await readMsalCache(msalItems(localStorage), document.cookie))) return;
+  const snap = (await send({ type: "snapshot:get" })) as Record<string, string> | undefined;
+  if (!snap || !hasRefreshToken(snap)) return;
+  // A login may have appeared while waiting for the answer.
+  if (hasRefreshToken(await readMsalCache(msalItems(localStorage), document.cookie))) return;
+  for (const [k, v] of Object.entries(snap)) {
+    if (!isMsalKey(k)) continue;
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      // storage full or disabled: best effort
+    }
+  }
+}
+
 function push(): void {
   void readMsal().then((entries) => send({ type: "snapshot:push", entries }));
 }
@@ -49,10 +70,12 @@ if (location.origin === MSRC_ORIGIN) {
     if (msg?.type === "relogin:start") sendResponse(pressSignIn());
     return false;
   });
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", push, { once: true });
-  else push();
-  window.addEventListener("pagehide", push);
-  setInterval(push, 5 * 60 * 1000);
-  // MSAL finishes a redirect login some seconds after load; catch that too.
-  for (const ms of [2000, 5000, 15_000, 30_000]) setTimeout(push, ms);
+  void seed().finally(() => {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", push, { once: true });
+    else push();
+    window.addEventListener("pagehide", push);
+    setInterval(push, 5 * 60 * 1000);
+    // MSAL finishes a redirect login some seconds after load; catch that too.
+    for (const ms of [2000, 5000, 15_000, 30_000]) setTimeout(push, ms);
+  });
 }

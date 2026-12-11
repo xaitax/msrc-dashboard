@@ -159,9 +159,11 @@ Read this before installing.
   the portal's session, including its refresh token, in the extension's storage inside your browser
   profile. Anyone who can read that profile can act as you on the portal until the token expires.
   Use it only in a profile you trust.
-- **The portal's sign-in is read, not changed.** On `msrc.microsoft.com/report` the extension reads
-  the portal's own token cache (decrypting it with the portal's session cookie). It writes nothing
-  into the portal's storage.
+- **The portal's sign-in is shared with the dashboard.** On `msrc.microsoft.com/report` the
+  extension reads the portal's own token cache (decrypting it with the portal's session cookie).
+  When a portal tab opens signed out, for example after a browser restart, it writes the
+  dashboard's stored sign-in into that tab's storage so you don't have to sign in again. It never
+  touches a portal tab that is already signed in.
 - **Local storage.** Cases, messages, notes, tags and settings live in the browser's own storage.
   The dashboard contacts Microsoft's portal, API and sign-in service for case work. Notes and tags
   are not encrypted separately. Removing the extension or clearing its storage deletes them.

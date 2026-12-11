@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { acceptSnapshot, getAccessToken, getAuthState, getSessionExpiry, getSessionInfo, installOriginRules, markSessionEnded, onSnapshotAccepted, refreshTokenFrom, SignedOutError, _resetAuthForTests } from "../src/background/auth";
+import { acceptSnapshot, getAccessToken, getAuthState, getSessionExpiry, getSessionInfo, installOriginRules, markSessionEnded, onSnapshotAccepted, refreshTokenFrom, SignedOutError, snapshotForSeeding, _resetAuthForTests } from "../src/background/auth";
 import { installChromeShim } from "./chromeShim";
 
 const RT_KEY = "msal.2|uid.tid|msrcweb.b2clogin.com|refreshtoken|1d13e529-99b8-48fe-a77d-844853ae25bf||";
@@ -102,6 +102,16 @@ describe("re-login safety", () => {
     expect(cb).toHaveBeenCalledTimes(1);
     await acceptSnapshot(good("rt-second-0123456789abcdef"), PORTAL);
     expect(cb).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("seeding", () => {
+  it("does not hand portal tabs a login that is known to be dead", async () => {
+    await acceptSnapshot(good(), PORTAL);
+    expect(await snapshotForSeeding()).toBeDefined();
+    vi.stubGlobal("fetch", b2c(400, { error: "invalid_grant" }));
+    await expect(getAccessToken()).rejects.toBeInstanceOf(SignedOutError);
+    expect(await snapshotForSeeding()).toBeUndefined();
   });
 });
 

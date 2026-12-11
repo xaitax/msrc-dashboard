@@ -142,6 +142,12 @@ export async function acceptSnapshot(entries: Snapshot, senderUrl?: string): Pro
   return false;
 }
 
+/** What a signed-out portal tab is given: only a login not known to be dead,
+ *  so a re-login tab starts clean and performs a real sign-in. */
+export async function snapshotForSeeding(): Promise<Snapshot | undefined> {
+  return (await getAuthState()) === "ok" ? getStoredSnapshot() : undefined;
+}
+
 async function persistRotated(rotated: string): Promise<void> {
   const snap = await getStoredSnapshot();
   if (!snap) return;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (2026-12-11)
+
+### Fixed
+
+- **Open in portal.** After a browser restart the portal asked you to sign in again, although the dashboard was still signed in. The dashboard now hands its sign-in to a signed-out portal tab.
+
 ## 0.6.0 (2026-12-11)
 
 ### Added

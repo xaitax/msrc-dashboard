@@ -24,6 +24,7 @@ export interface AppState {
 
 export type Msg =
   | { type: "snapshot:push"; entries: Record<string, string> }
+  | { type: "snapshot:get" }
   | { type: "sync:now"; full?: boolean }
   | { type: "seen:mark"; reportNumber?: VulnId }
   | { type: "state:get" }
