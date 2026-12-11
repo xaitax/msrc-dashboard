@@ -7,12 +7,12 @@ import { MSRC_SENDER } from "../core/derive";
 import { cveEvents, diffCase, IGNORED_FIELDS, messageEvents, stableStringify } from "../core/diff";
 import { statusHistoryFrom, statusTimeFrom, type StatusHistory } from "../core/history";
 import type { SyncProgress } from "../shared/protocol";
-import type { CaseRecord, ChangeEvent, DraftRef, FileRecord, ReportDetail, ReportListItem, ThreadMessage, VulnId } from "../shared/types";
+import type { CaseRecord, ChangeEvent, DraftRef, FileRecord, ReportDetail, ReportListEntry, ReportListItem, ThreadMessage, VulnId } from "../shared/types";
 import { addEvents, commitPoll, getAllCases, getMessages, getMeta, META, putCases, putMessages, setMeta } from "../store/db";
 import { errorText } from "../shared/protocol";
 
 export interface SyncApi {
-  listReports(): Promise<ReportListItem[]>;
+  listReports(): Promise<ReportListEntry[]>;
   getReportDetail(rn: VulnId): Promise<ReportDetail | null>;
   messagesNewestFirst(skip: number): Promise<ThreadMessage[]>;
   listFiles(reportNumber: VulnId): Promise<FileRecord[]>;
@@ -38,11 +38,18 @@ const PUBLIC_OVERLAP_MS = 45 * DAY_MS;
 const DRAFT = "DRAFT";
 
 /** Drafts are the researcher's own unsent work: listed, never diffed. */
-function splitDrafts(all: ReportListItem[]): { items: ReportListItem[]; drafts: DraftRef[] } {
-  const drafts = all
-    .filter((i) => i.status === DRAFT)
-    .map((i) => ({ id: i.id, reportNumber: i.reportNumber, title: i.title, createdOn: i.createdOn, lastActivityOn: i.lastActivityOn }));
-  return { items: all.filter((i) => i.status !== DRAFT), drafts };
+function splitDrafts(all: ReportListEntry[]): { items: ReportListItem[]; drafts: DraftRef[] } {
+  const drafts: DraftRef[] = [];
+  const items: ReportListItem[] = [];
+  for (const item of all) {
+    if (item.status === DRAFT || item.reportNumber === null) {
+      const { id, reportNumber, title, createdOn, lastActivityOn } = item;
+      drafts.push({ id, reportNumber, title, createdOn, lastActivityOn });
+    } else {
+      items.push(item);
+    }
+  }
+  return { items, drafts };
 }
 
 function listFingerprint(item: ReportListItem): string {

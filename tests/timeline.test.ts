@@ -23,6 +23,12 @@ const events = [
 describe("buildTimeline", () => {
   const t = buildTimeline(c, msgs, events);
 
+  it("carries a message's topics in the portal's words", () => {
+    const withTopics = buildTimeline(c, [msg({ id: "m9", reportNumber: "VULN-1", createdOn: "2026-09-03T10:00:00Z", senderName: "MSRC", body: "Hello", raw: { topicList: ["EmailCommunication"] } })], []);
+    expect(withTopics.find((i) => i.key === "m:m9")!.topics).toEqual(["Email communication"]);
+    expect(t.find((i) => i.key === "m:m2")!.topics).toEqual([]);
+  });
+
   it("merges submission, files, messages and changes oldest first", () => {
     expect(t.map((i) => i.kind + ":" + i.text.slice(0, 18))).toEqual([
       "event:Report submitted",

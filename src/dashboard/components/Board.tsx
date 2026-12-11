@@ -159,7 +159,7 @@ export function Drafts({ drafts, unsavedNew, onOpenDraft, onNew }: { drafts: Dra
       <div class="closed__grid">
         {unsavedNew !== null && <DraftCard title={unsavedNew.trim() || "Untitled report"} meta="Not on MSRC yet" when={null} onOpen={onNew} />}
         {drafts.map((d) => (
-          <DraftCard key={d.id} title={d.title.trim() || "Untitled draft"} meta={`Draft · ${d.reportNumber}`} when={d.lastActivityOn ?? d.createdOn} onOpen={() => onOpenDraft(d.id)} />
+          <DraftCard key={d.id} title={d.title.trim() || "Untitled draft"} meta={d.reportNumber ? `Draft · ${d.reportNumber}` : "Draft"} when={d.lastActivityOn ?? d.createdOn} onOpen={() => onOpenDraft(d.id)} />
         ))}
       </div>
     </section>

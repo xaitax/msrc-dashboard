@@ -6,7 +6,7 @@ const c = (rn: string, ticket: string, bounty: Record<string, unknown> | null, c
   caseRec(rn, { bounty, title }, { list: { ticketNumber: ticket, createdOn, title } });
 
 describe("award totals", () => {
-  it("sums only awarded statuses with an amount, paid = Awarded – Closed", () => {
+  it("totals the known open and closed awards and keeps cases whose amount is unavailable", () => {
     const s = awardSummary([
       c("VULN-1", "100140", { status: "AWARDED_REVIEWED", amount: 4000, program: "Example Bounty Program" }, "2026-08-24T00:00:00Z"),
       c("VULN-2", "100002", { status: "AWARDED_CLOSED", amount: 3000, program: "Windows" }, "2026-03-01T00:00:00Z"),
@@ -19,15 +19,31 @@ describe("award totals", () => {
       c("VULN-9", "100009", { status: "SOMETHING_NEW", amount: 99, program: null }),
     ]);
     expect(s.total).toBe(12000);
-    expect(s.paid).toBe(3000);
+    expect(s.closed).toBe(3000);
+    expect(s.open).toBe(9000);
+    expect(s.missingAmounts).toBe(1);
     // largest first, then newest
-    expect(s.awarded.map((r) => r.ticketNumber)).toEqual(["100003", "100140", "100002", "100004"]);
+    expect(s.awarded.map((r) => r.ticketNumber)).toEqual(["100003", "100140", "100002", "100004", "100007"]);
     expect(s.awarded[1]).toEqual({ reportNumber: "VULN-1", ticketNumber: "100140", title: "T & more", amount: 4000, program: "Example Bounty Program", status: "AWARDED_REVIEWED" });
     expect(s.underReview.map((r) => r.ticketNumber)).toEqual(["100135"]);
+    expect(s.needsAttention.map((r) => r.ticketNumber)).toEqual(["100003", "100004"]);
   });
 
   it("is empty without bounties", () => {
-    expect(awardSummary([c("VULN-1", "1", null)])).toEqual({ total: 0, paid: 0, awarded: [], underReview: [] });
+    expect(awardSummary([c("VULN-1", "1", null)])).toEqual({ total: 0, closed: 0, open: 0, awarded: [], underReview: [], needsAttention: [], missingAmounts: 0, missingDetails: 0 });
+  });
+
+  it("uses a listed award even when its complete detail or matching amount is unavailable", () => {
+    const missing = caseRec("VULN-20", null, { list: { bountyStatus: "AWARDED_CLOSED" } });
+    const lagging = caseRec("VULN-21", { bounty: { status: "PENDING_REVIEW", amount: 0 } }, { list: { bountyStatus: "AWARDED_REVIEWED" } });
+    const zero = c("VULN-22", "22", { status: "AWARDED_REVIEWED", amount: 0 });
+    const s = awardSummary([missing, lagging, zero]);
+    expect(s.awarded.map((r) => r.amount)).toEqual([0, null, null]);
+    expect(s.awarded.find((r) => r.reportNumber === lagging.reportNumber)?.status).toBe("AWARDED_REVIEWED");
+    expect(s.missingDetails).toBe(1);
+    expect(s.missingAmounts).toBe(2);
+    expect(s.total).toBe(0);
+    expect(s.underReview).toEqual([]);
   });
 
   it("labels bounty states the way the portal names them", () => {

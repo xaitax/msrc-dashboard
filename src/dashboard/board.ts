@@ -33,6 +33,24 @@ export interface Column {
   rows: CaseRow[];
 }
 
+/** The portal's summary tiles, as views of the board. */
+export type CaseView = "all" | "attention" | "recent" | "active";
+export const RECENT_DAYS = 7;
+
+/** The portal's rules: "Needs attention" = MSRC asked for information;
+ *  "Recently updated" = portal activity in the last 7 days; "Active" = open. */
+export function inCaseView(r: CaseRow, view: CaseView, now: number): boolean {
+  if (view === "attention") return r.actionNeeded;
+  if (view === "recent") return Date.parse(r.record.list.lastActivityOn ?? r.lastChangeAt ?? "") >= now - RECENT_DAYS * 86_400_000;
+  if (view === "active") return !r.closed;
+  return true;
+}
+
+export function caseViewCounts(rows: CaseRow[], now: number): Record<Exclude<CaseView, "all">, number> {
+  const n = (view: CaseView) => rows.filter((r) => inCaseView(r, view, now)).length;
+  return { attention: n("attention"), recent: n("recent"), active: n("active") };
+}
+
 export type CaseSort = "recent" | "tag" | "title";
 
 export function compareCases(a: CaseRow, b: CaseRow, sort: CaseSort): number {

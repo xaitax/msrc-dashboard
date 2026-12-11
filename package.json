@@ -1,11 +1,12 @@
 {
   "name": "msrc-dashboard",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "build:firefox": "node build.mjs --firefox",
     "watch": "node build.mjs --watch",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

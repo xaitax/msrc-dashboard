@@ -43,7 +43,7 @@ export interface CaseRow {
   advisoryCves: string[];
   unseen: boolean;
   closed: boolean;
-  points: number;
+  points: number | null;
   /** Public CVEs tied to this case (by MSRC naming it, or by the researcher). */
   publicCves: { item: PublicCve; by: "you" | "msrc" }[];
   /** The case's day against the 90-day mark, and MSRC's silence on it. */
@@ -63,6 +63,7 @@ export interface FeedGroup {
 export interface PointsSummary {
   total: number;
   cases: number;
+  missing: number;
   byQuarter: { year: number; quarter: number; points: number; cases: number }[];
 }
 
@@ -115,18 +116,29 @@ export function groupFeed(events: ChangeEvent[], now: Date, days: number | null)
   return feed;
 }
 
-function pointsOf(c: CaseRecord): number {
-  const v = c.detail?.["casePoint"] ?? c.list.raw["casePoint"];
-  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+function pointsOf(c: CaseRecord): number | null {
+  for (const value of [c.list.raw["casePoint"], c.detail?.["casePoint"]]) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return null;
 }
 
-/** Recognition points MSRC stores per case (casePoint), totalled by the quarter
- *  the case was submitted in (an approximation of how the rankings count). */
+/** Values currently recorded on the cases. Submission quarters describe the cases only. */
 export function pointsSummary(rows: CaseRow[]): PointsSummary {
   const q = new Map<string, { year: number; quarter: number; points: number; cases: number }>();
+  let total = 0;
+  let cases = 0;
+  let missing = 0;
   for (const r of rows) {
-    if (r.points <= 0) continue;
-    const d = new Date(r.record.list.createdOn ?? r.lastChangeAt ?? 0);
+    if (r.points === null) {
+      missing++;
+      continue;
+    }
+    if (r.points === 0) continue;
+    total += r.points;
+    cases++;
+    const d = new Date(r.record.list.createdOn ?? "");
+    if (!Number.isFinite(d.getTime())) continue;
     const year = d.getUTCFullYear();
     const quarter = Math.floor(d.getUTCMonth() / 3) + 1;
     const k = year + "-" + quarter;
@@ -136,7 +148,7 @@ export function pointsSummary(rows: CaseRow[]): PointsSummary {
     q.set(k, e);
   }
   const byQuarter = [...q.values()].sort((a, b) => b.year - a.year || b.quarter - a.quarter);
-  return { total: byQuarter.reduce((s, x) => s + x.points, 0), cases: byQuarter.reduce((s, x) => s + x.cases, 0), byQuarter };
+  return { total, cases, missing, byQuarter };
 }
 
 export function buildView(

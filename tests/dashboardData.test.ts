@@ -155,7 +155,20 @@ describe("recognition points", () => {
     ];
     const v = buildView(c, [], [], STATE);
     expect(v.rows.find((r) => r.reportNumber === "VULN-1")!.points).toBe(20);
-    expect(v.points).toEqual({ total: 30, cases: 2, byQuarter: [{ year: 2026, quarter: 3, points: 20, cases: 1 }, { year: 2026, quarter: 2, points: 10, cases: 1 }] });
+    expect(v.points).toEqual({ total: 30, cases: 2, missing: 0, byQuarter: [{ year: 2026, quarter: 3, points: 20, cases: 1 }, { year: 2026, quarter: 2, points: 10, cases: 1 }] });
+  });
+
+  it("preserves zero, unavailable points, and a listed score when detail has not arrived", () => {
+    const c = [
+      caseRec("VULN-1", null, { list: { raw: { casePoint: 15 }, createdOn: null } }),
+      caseRec("VULN-2", { casePoint: 10 }, { list: { raw: { casePoint: 0 } } }),
+      caseRec("VULN-3", { casePoint: null }, { list: { raw: { casePoint: null } } }),
+      caseRec("VULN-4", { casePoint: 5 }, { list: { raw: { casePoint: null }, createdOn: null } }),
+    ];
+    const v = buildView(c, [], [], STATE);
+    expect(v.points).toEqual({ total: 20, cases: 2, missing: 1, byQuarter: [] });
+    expect(v.rows.find((r) => r.reportNumber === "VULN-2")!.points).toBe(0);
+    expect(v.rows.find((r) => r.reportNumber === "VULN-3")!.points).toBeNull();
   });
 });
 

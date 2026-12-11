@@ -29,10 +29,10 @@ interface Props {
   flagged: Set<string>;
   flagStatus: string | null;
   flagAction: FlagAction | null;
-  onUnflag?: (id: string, row: HTMLLIElement | null) => void;
+  onSetFlag?: (id: string, flagged: boolean, row: HTMLLIElement | null) => void;
 }
 
-export function CaseTimeline({ items, flagged, flagStatus, flagAction, onUnflag }: Props) {
+export function CaseTimeline({ items, flagged, flagStatus, flagAction, onSetFlag }: Props) {
   const firstFlagged = useRef<HTMLLIElement>(null);
   const latest = useRef<HTMLLIElement>(null);
   const firstFlaggedKey = items.find((item) => item.kind === "message" && flagged.has(item.key.slice(2)))?.key;
@@ -77,8 +77,8 @@ export function CaseTimeline({ items, flagged, flagStatus, flagAction, onUnflag 
                 <li key={item.key}
                   ref={first || last ? (el) => { if (first) firstFlagged.current = el; if (last) latest.current = el; } : undefined}
                   tabIndex={isFlagged || action || last ? -1 : undefined}
-                  class={`tl__item tl__item--${item.kind}${item.from ? ` tl__item--${item.from}` : ""}${item.isNew ? " is-new" : ""}`}>
-                  <span class="tl__symbol"><CaseIcon name={item.kind === "message" ? item.from === "you" ? "reply" : "message" : item.kind === "file" ? "file" : "status"} /></span>
+                  class={`tl__item tl__item--${item.kind}${item.from ? ` tl__item--${item.from}` : ""}${item.isNew ? " is-new" : ""}${isFlagged ? " is-flagged" : ""}`}>
+                  <span class="tl__symbol"><CaseIcon name={isFlagged ? "flag" : item.kind === "message" ? item.from === "you" ? "reply" : "message" : item.kind === "file" ? "file" : "status"} /></span>
                   {item.kind === "message" ? (
                     <div class="msg">
                       <div class="msg__head">
@@ -86,15 +86,16 @@ export function CaseTimeline({ items, flagged, flagStatus, flagAction, onUnflag 
                           <strong>{item.from === "msrc" ? "MSRC" : "You"}</strong>
                           {time}
                           {item.automatic && <span class="msg__auto">Automated</span>}
+                          {item.topics?.map((t) => <span key={t} class="msg__auto msg__topic" title="Message topic">{t}</span>)}
+                          {item.responseRequired && <span class="msg__auto msg__needs-reply" title="Marked “response required” in the portal">Response requested</span>}
                           {newMark}
                         </div>
-                        {isFlagged && (
-                          <div class="msg__flag-actions">
-                            <span class="tl__flag" title="MSRC’s flagged message list includes this message"><CaseIcon name="flag" /> Flagged</span>
-                            {id && onUnflag && <button type="button" class="link tl__unflag" aria-disabled={flagAction?.pending || undefined}
-                              onClick={(e) => onUnflag(id, e.currentTarget.closest("li"))}>Unflag</button>}
-                          </div>
-                        )}
+                        <div class="msg__flag-actions">
+                          {isFlagged && <span class="tl__flag" title="Flagged in the MSRC portal"><CaseIcon name="flag" /> Flagged</span>}
+                          {id && onSetFlag && <button type="button" class={`link tl__unflag${isFlagged ? "" : " tl__flag-add"}`} aria-disabled={flagAction?.pending || undefined}
+                            title={isFlagged ? "Remove the flag in the MSRC portal" : "Flag this message in the MSRC portal"}
+                            onClick={(e) => { if (!flagAction?.pending) onSetFlag(id, !isFlagged, e.currentTarget.closest("li")); }}>{isFlagged ? "Unflag" : "Flag"}</button>}
+                        </div>
                       </div>
                       {(isFlagged || action) && <span class="tl__flag-feedback" role="status">{action?.feedback}</span>}
                       {item.automatic ? (

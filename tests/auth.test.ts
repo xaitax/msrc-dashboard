@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { acceptSnapshot, getAccessToken, getAuthState, getSessionExpiry, getSessionInfo, installOriginRules, markSessionEnded, onSnapshotAccepted, refreshTokenFrom, SignedOutError, snapshotForSeeding, _resetAuthForTests } from "../src/background/auth";
+import { acceptSnapshot, getAccessToken, getAuthState, getSessionExpiry, getSessionInfo, installOriginRules, markSessionEnded, onSnapshotAccepted, refreshTokenFrom, SignedOutError, _resetAuthForTests } from "../src/background/auth";
 import { installChromeShim } from "./chromeShim";
 
 const RT_KEY = "msal.2|uid.tid|msrcweb.b2clogin.com|refreshtoken|1d13e529-99b8-48fe-a77d-844853ae25bf||";
@@ -54,6 +54,7 @@ describe("getAccessToken", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body);
     expect(body).toContain("grant_type=refresh_token");
+    expect(new URLSearchParams(body).get("scope")!.split(" ")).toContain("offline_access");
     expect(body).toContain("client_id=1d13e529-99b8-48fe-a77d-844853ae25bf");
     const stored = (await chrome.storage.local.get("msalSnapshot")).msalSnapshot as Record<string, string>;
     expect(refreshTokenFrom(stored)).toBe("rt-rotated-0123456789abcdef");
@@ -102,16 +103,16 @@ describe("re-login safety", () => {
     await acceptSnapshot(good("rt-second-0123456789abcdef"), PORTAL);
     expect(cb).toHaveBeenCalledTimes(2);
   });
-  it("does not seed portal tabs while the stored session is known to be dead", async () => {
-    await acceptSnapshot(good(), PORTAL);
-    expect(await snapshotForSeeding()).toBeDefined();
-    vi.stubGlobal("fetch", b2c(400, { error: "invalid_grant" }));
-    await expect(getAccessToken()).rejects.toBeInstanceOf(SignedOutError);
-    expect(await snapshotForSeeding()).toBeUndefined();
-  });
 });
 
 describe("session expiry", () => {
+  it("takes the refresh token's expiry from a new login, and forgets an old one when the login has none", async () => {
+    const withExpiry = { ...good("rt-expiring-0123456789abcdef"), [RT_KEY]: JSON.stringify({ secret: "rt-expiring-0123456789abcdef", expiresOn: "1800000000" }) };
+    await acceptSnapshot(withExpiry, PORTAL);
+    expect(await getSessionExpiry()).toBe(1_800_000_000_000);
+    await acceptSnapshot(good("rt-no-expiry-0123456789abcdef"), PORTAL);
+    expect(await getSessionExpiry()).toBeNull();
+  });
   it("records when the refresh token expires, from the token response", async () => {
     await acceptSnapshot(good(), PORTAL);
     vi.stubGlobal("fetch", b2c(200, { access_token: "AT-9", expires_in: 3600, refresh_token: "rt-rotated-9-0123456789abcdef", refresh_token_expires_in: 86400 }));

@@ -67,20 +67,25 @@ describe("portal bell notifications", () => {
     expect(body(calls[1]!)).toEqual({ notificationIds: ["n-new", "n-old", "n-other"] });
   });
 
-  it("trusts the flag filter even when a matching message is serialized as unflagged", async () => {
-    const matching = { id: "m1", reportNumber: "VULN-123456", isFlagged: false, body: "A reply" };
-    const { api, calls } = harness([json({ value: [matching, { ...matching, id: "m2", reportNumber: "VULN-654321" }] })]);
-    expect(await api.flaggedMessages("VULN-123456")).toMatchObject([{ id: "m1", body: "A reply" }]);
-    expect(new URL(calls[0]!.url).searchParams.get("$filter")).toBe("reportNumber eq 'VULN-123456' and conversationId eq null and isFlagged eq true");
+  const m = (id: string, isFlagged: boolean, reportNumber = "VULN-123456") => ({ id, reportNumber, isFlagged, body: "Text " + id });
+
+  it("takes flags from the messages' own rows and never asks MSRC's flag filter", async () => {
+    const { api, calls } = harness([json({ value: [m("m1", true), m("m2", false), m("m3", true), m("m4", true, "VULN-654321")] })]);
+    expect((await api.flaggedMessages("VULN-123456")).map((x) => x.id)).toEqual(["m1", "m3"]);
+    expect(calls).toHaveLength(1);
+    expect(new URL(calls[0]!.url).searchParams.get("$filter")).toBe("reportNumber eq 'VULN-123456' and conversationId eq null");
   });
 
-  it("sends the portal's unflag action for one message and surfaces a permission denial", async () => {
-    const { api, calls } = harness([new Response(null, { status: 403 })]);
-    await expect(api.unflagMessage(GUID)).rejects.toMatchObject({ status: 403 });
+  it("sends the portal's flag and unflag actions for one message and surfaces a permission denial", async () => {
+    const { api, calls } = harness([new Response(null, { status: 403 }), new Response(null, { status: 204 })]);
+    await expect(api.setMessageFlag(GUID, false)).rejects.toMatchObject({ status: 403 });
     expect(calls).toHaveLength(1);
     expect(new URL(calls[0]!.url).pathname).toBe("/message/MessageService.Unflag");
     expect(calls[0]!.init.method).toBe("POST");
     expect(body(calls[0]!)).toEqual({ messageIds: [GUID] });
+    await api.setMessageFlag(GUID, true);
+    expect(new URL(calls[1]!.url).pathname).toBe("/message/MessageService.Flag");
+    expect(body(calls[1]!)).toEqual({ messageIds: [GUID] });
   });
 });
 

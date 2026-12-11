@@ -62,5 +62,40 @@ export function isAutomatic(m: { raw: Record<string, unknown> }): boolean {
   return Array.isArray(topics) && topics.includes("AutoNotification");
 }
 
+/** The portal's names for message topics. "AutoNotification" is left out: it
+ *  marks a template mail, which `isAutomatic` already reports. */
+const TOPIC_LABELS: Record<string, string> = {
+  Assessment: "Assessment",
+  CaseStatus: "Case status",
+  Release: "Release",
+  Bounty: "Bounty",
+  Other: "Other",
+  EmailCommunication: "Email communication",
+};
+
+/** A message's topics, as the portal labels them. */
+export function messageTopics(m: { raw: Record<string, unknown> }): string[] {
+  const topics = m.raw["topicList"];
+  if (!Array.isArray(topics)) return [];
+  return [...new Set(topics.filter((t): t is string => typeof t === "string" && t !== "AutoNotification").map((t) => TOPIC_LABELS[t] ?? t.replace(/([a-z])([A-Z])/g, "$1 $2")))];
+}
+
+/** MSRC's satisfaction survey for a case, while it is open. Only an https
+ *  address on a Microsoft host counts. */
+export function feedbackUrl(c: { list: { raw: Record<string, unknown> }; detail?: Record<string, unknown> | null }): string | null {
+  for (const link of [c.list.raw["csatSurveyLink"], c.detail?.["csatSurveyLink"]]) {
+    if (!link || typeof link !== "object") continue;
+    const { url, state } = link as { url?: unknown; state?: unknown };
+    if (state !== "Active" || typeof url !== "string") continue;
+    try {
+      const u = new URL(url);
+      if (u.protocol === "https:" && /(^|\.)microsoft\.com$/.test(u.hostname)) return u.href;
+    } catch {
+      // not a URL
+    }
+  }
+  return null;
+}
+
 /** A change the researcher hasn't seen and didn't make. */
 export const isUnseen = (e: Pick<ChangeEvent, "seen" | "own">): boolean => !e.seen && !e.own;

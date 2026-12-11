@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { msrcApi, normalizeFile, normalizeListItem, normalizeMessage } from "../src/background/api";
 import { DETAIL_QUERY, LIST_QUERY } from "../src/background/queries";
 
+vi.mock("../src/background/auth", () => ({
+  getAccessToken: async () => "test-token",
+  invalidateAccessToken: async () => undefined,
+}));
+
 // Synthetic payloads shaped like the live API.
 const liveMessage = {
   id: "a1b2",
@@ -54,6 +59,56 @@ describe("portal query documents", () => {
     expect(DETAIL_QUERY.startsWith("query VulnerabilityReportByVulnNumber(")).toBe(true);
     expect(DETAIL_QUERY).toContain("fragment EntireVulnReport on VulnerabilityReport");
     expect(LIST_QUERY).not.toContain("\r");
+  });
+});
+
+describe("report list pagination", () => {
+  function listPage(reportNumbers: string[], totalCount: number, hasNextPage: boolean) {
+    return Response.json({ data: { vulnerabilityReports: {
+      items: reportNumbers.map((reportNumber) => ({ reportNumber })), totalCount, pageInfo: { hasNextPage },
+    } } });
+  }
+
+  it("continues past 5,000 cases and honours the server's returned page size", async () => {
+    const total = 5001;
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      const { variables: { skip, take } } = JSON.parse(String(init.body));
+      const n = Math.min(take, 37, total - skip);
+      return listPage(Array.from({ length: n }, (_, i) => "VULN-" + (skip + i + 1)), total, skip + n < total);
+    });
+    try {
+      const rows = await msrcApi.listReports();
+      expect(rows).toHaveLength(total);
+      expect(rows.at(-1)?.reportNumber).toBe("VULN-5001");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rejects repeated or prematurely terminated pages instead of committing incomplete totals", async () => {
+    try {
+      vi.stubGlobal("fetch", () => listPage(["VULN-1"], 3, true));
+      await expect(msrcApi.listReports()).rejects.toThrow(/changed during sync/);
+      vi.stubGlobal("fetch", () => listPage(["VULN-1"], 3, false));
+      await expect(msrcApi.listReports()).rejects.toThrow(/incomplete report list/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("counts an unnumbered portal draft by edit GUID without accepting malformed submitted cases", async () => {
+    const id = "00000000-0000-0000-0000-0000000000d1";
+    const rows = [{ id, title: "Saved", reportNumber: null, status: "DRAFT" }, { reportNumber: "VULN-1", status: "NEW" }];
+    vi.stubGlobal("fetch", () => Response.json({ data: { vulnerabilityReports: { items: rows, totalCount: 2, pageInfo: { hasNextPage: false } } } }));
+    try {
+      const listed = await msrcApi.listReports();
+      expect(listed[0]).toMatchObject({ id, title: "Saved", status: "DRAFT", reportNumber: null });
+      expect(listed[1]?.reportNumber).toBe("VULN-1");
+      rows[0]!.status = "NEW";
+      await expect(msrcApi.listReports()).rejects.toThrow(/valid report number/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

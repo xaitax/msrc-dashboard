@@ -190,27 +190,33 @@ export function createReportApi(d: ReportApiDeps) {
   }
 
   return {
-    /** MSRC's list can include a message even when the row's isFlagged is false. */
+    /** A case's flagged messages, read live: the messages whose own row says
+     *  `isFlagged: true`, which is what the portal shows. Never use MSRC's
+     *  `isFlagged eq true` filter: live (2026-12-11) it left out flagged
+     *  messages and listed messages right after they were unflagged, which
+     *  made a successful unflag look like a failure. */
     async flaggedMessages(reportNumber: string): Promise<ThreadMessage[]> {
       const rn = vuln(reportNumber);
-      const rows = await listRows("/message", `reportNumber eq '${rn}' and conversationId eq null and isFlagged eq true`, "load flagged messages");
+      const rows = await listRows("/message", `reportNumber eq '${rn}' and conversationId eq null`, "load the case's messages");
       return rows.flatMap((row) => {
+        if (row["isFlagged"] !== true) return [];
         const message = normalizeMessage(row);
         return message?.reportNumber === rn ? [message] : [];
       });
     },
 
-    async unflagMessage(messageId: string): Promise<void> {
+    /** The portal's "Flag this message" / "Unflag this message". */
+    async setMessageFlag(messageId: string, flagged: boolean): Promise<void> {
       if (!isGuid(messageId)) throw new WriteError("Invalid MSRC message ID.");
       await call(
-        `${API}/message/MessageService.Unflag`,
+        `${API}/message/MessageService.${flagged ? "Flag" : "Unflag"}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ messageIds: [messageId] }),
           signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
         },
-        "unflag message",
+        flagged ? "flag message" : "unflag message",
       );
     },
 

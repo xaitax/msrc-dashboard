@@ -47,11 +47,16 @@ function duration(ms: number): string {
   return `${Math.round(ms / 86_400_000)} days`;
 }
 
-/** "Signed in since Wed 09:10. The previous session lasted 23 h." — the
- *  refresh token's real lifetime is unknown, so the dashboard measures it. */
-export function sessionLine(s: { sessionStartedAt: number | null; lastSessionLengthMs: number | null }): string {
+/** "Signed in since Wed 09:10. Renews itself while the browser runs; otherwise
+ *  it ends on 25 Dec." A sign-in lasts 14 days and every token refresh starts
+ *  a new 14 days. Without a known end it falls back to the measured length. */
+export function sessionLine(s: { sessionStartedAt: number | null; lastSessionLengthMs: number | null; sessionExpiresAt?: number | null }): string {
   if (!s.sessionStartedAt) return "";
   const since = new Date(s.sessionStartedAt).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  if (s.sessionExpiresAt) {
+    const end = new Date(s.sessionExpiresAt).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return `Signed in since ${since}. Renews itself while the browser runs; otherwise it ends on ${end}.`;
+  }
   return `Signed in since ${since}.` + (s.lastSessionLengthMs ? ` The previous session lasted ${duration(s.lastSessionLengthMs)}.` : "");
 }
 

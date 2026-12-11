@@ -24,9 +24,10 @@ export function formatUsd(n: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
 }
 
-/** An award has been decided (amount set); paid once MSRC closes it. */
+/** These are the portal's award workflow states. Amounts can arrive later. */
 const AWARDED = new Set(["AWARD_PENDING_REVIEWED", "AWARDED_REVIEWED", "PAYMENT_INFO_NEEDED_REVIEWED", "AWARDED_CLOSED"]);
-const PAID = "AWARDED_CLOSED";
+const PAYMENT_ACTION = new Set(["AWARD_PENDING_REVIEWED", "PAYMENT_INFO_NEEDED_REVIEWED"]);
+const CLOSED = "AWARDED_CLOSED";
 const UNDER_REVIEW = "PENDING_REVIEW";
 
 export interface AwardRow {
@@ -39,10 +40,15 @@ export interface AwardRow {
 }
 
 export interface AwardSummary {
+  /** Sum of the amounts MSRC supplied in each award workflow state. */
   total: number;
-  paid: number;
+  closed: number;
+  open: number;
+  missingAmounts: number;
+  missingDetails: number;
   awarded: AwardRow[]; // largest first, then newest
   underReview: AwardRow[]; // newest first
+  needsAttention: AwardRow[];
 }
 
 type Dated = AwardRow & { at: number };
@@ -50,31 +56,43 @@ type Dated = AwardRow & { at: number };
 export function awardSummary(cases: CaseRecord[]): AwardSummary {
   const awarded: Dated[] = [];
   const underReview: Dated[] = [];
+  let missingDetails = 0;
   for (const c of cases) {
+    if (!c.detail || !Object.hasOwn(c.detail, "bounty")) missingDetails++;
     const b = c.detail?.["bounty"] as RawObject | null | undefined;
-    const status = typeof b?.["status"] === "string" ? b["status"] : null;
-    if (!b || !status) continue;
-    const amount = typeof b["amount"] === "number" && Number.isFinite(b["amount"]) ? b["amount"] : null;
+    const detailStatus = typeof b?.["status"] === "string" ? b["status"] : null;
+    // A fresh list can report an award before its detail snapshot catches up.
+    const status = c.list.bountyStatus ?? detailStatus;
+    if (!status || (!AWARDED.has(status) && status !== UNDER_REVIEW)) continue;
+    const value = detailStatus === status ? b?.["amount"] : null;
+    const amount = typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
     const row: Dated = {
       reportNumber: c.reportNumber,
       ticketNumber: c.list.ticketNumber,
       title: caseTitle(c),
       amount,
-      program: typeof b["program"] === "string" && b["program"] ? b["program"] : null,
+      program: typeof b?.["program"] === "string" && b["program"] ? b["program"] : null,
       status,
       at: Date.parse(c.list.createdOn ?? "") || 0,
     };
-    if (AWARDED.has(status) && amount !== null && amount > 0) awarded.push(row);
-    else if (status === UNDER_REVIEW) underReview.push(row);
+    if (status === UNDER_REVIEW) underReview.push(row);
+    else awarded.push(row);
   }
-  awarded.sort((a, b) => b.amount! - a.amount! || b.at - a.at);
+  awarded.sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1) || b.at - a.at);
   underReview.sort((a, b) => b.at - a.at);
   const strip = ({ at: _at, ...r }: Dated): AwardRow => r;
+  const awardRows = awarded.map(strip);
+  const closed = awardRows.reduce((sum, row) => sum + (row.status === CLOSED ? row.amount ?? 0 : 0), 0);
+  const open = awardRows.reduce((sum, row) => sum + (row.status !== CLOSED ? row.amount ?? 0 : 0), 0);
   return {
-    total: awarded.reduce((s, r) => s + r.amount!, 0),
-    paid: awarded.filter((r) => r.status === PAID).reduce((s, r) => s + r.amount!, 0),
-    awarded: awarded.map(strip),
+    total: closed + open,
+    closed,
+    open,
+    missingAmounts: awardRows.filter((r) => r.amount === null).length,
+    missingDetails,
+    awarded: awardRows,
     underReview: underReview.map(strip),
+    needsAttention: awardRows.filter((r) => PAYMENT_ACTION.has(r.status)),
   };
 }
 

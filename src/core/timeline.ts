@@ -1,5 +1,5 @@
 // One chronological stream per case: submission, files, messages, changes.
-import { humanizeEnum, isAutomatic, isUnseen, MSRC_SENDER } from "./derive";
+import { humanizeEnum, isAutomatic, isUnseen, messageTopics, MSRC_SENDER } from "./derive";
 import type { StatusPoint } from "./history";
 import { summarizeMsrcMessage } from "./msrcText";
 import { htmlToText } from "./text";
@@ -15,6 +15,10 @@ export interface TimelineItem {
   changeParts?: string[];
   isNew: boolean;
   automatic?: boolean;
+  /** A message's topics, in the portal's words. */
+  topics?: string[];
+  /** The researcher's "response required" mark on their own message. */
+  responseRequired?: boolean;
   key: string;
 }
 
@@ -39,6 +43,8 @@ export function buildTimeline(c: CaseRecord, msgs: ThreadMessage[], events: Chan
       from: fromMsrc ? "msrc" : "you",
       label: fromMsrc ? (summarizeMsrcMessage(m.body) ?? undefined) : undefined,
       automatic: isAutomatic(m),
+      topics: messageTopics(m),
+      responseRequired: m.raw["isResponseRequired"] === true,
       text: htmlToText(m.body),
       isNew: unseen.has(m.id),
       key: `m:${m.id}`,

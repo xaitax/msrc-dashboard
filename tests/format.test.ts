@@ -33,5 +33,6 @@ describe("sessionLine (header tooltip)", () => {
     expect(sessionLine({ sessionStartedAt: started, lastSessionLengthMs: 3 * 86_400_000 })).toMatch(/The previous session lasted 3 days\.$/);
     expect(sessionLine({ sessionStartedAt: started, lastSessionLengthMs: null })).toMatch(/^Signed in since .*09:10.*\.$/);
     expect(sessionLine({ sessionStartedAt: null, lastSessionLengthMs: 5 })).toBe("");
+    expect(sessionLine({ sessionStartedAt: started, lastSessionLengthMs: 5, sessionExpiresAt: new Date(2026, 11, 25, 10).getTime() })).toMatch(/Renews itself while the browser runs; otherwise it ends on .*25.*\.$/);
   });
 });

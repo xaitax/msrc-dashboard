@@ -1,6 +1,6 @@
 // Bundles the extension into dist/ (load dist/ unpacked in brave://extensions).
 import * as esbuild from "esbuild";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const watch = process.argv.includes("--watch");
 const common = { bundle: true, target: "chrome120", sourcemap: "linked", logLevel: "info", legalComments: "none" };
@@ -29,9 +29,22 @@ cpSync("LICENSE", "dist/LICENSE");
 mkdirSync("dist/licenses", { recursive: true });
 cpSync("node_modules/preact/LICENSE", "dist/licenses/preact-LICENSE.txt");
 
+/** Firefox (experimental): the same files with a Firefox manifest. Firefox has
+ *  no extension service workers, so the background runs as a module event page. */
+function firefoxCopy() {
+  rmSync("dist-firefox", { recursive: true, force: true });
+  cpSync("dist", "dist-firefox", { recursive: true });
+  const m = JSON.parse(readFileSync("static/manifest.json", "utf8"));
+  delete m.minimum_chrome_version;
+  m.background = { scripts: ["background.js"], type: "module" };
+  m.browser_specific_settings = { gecko: { id: "msrc-dashboard@xaitax.github.io", strict_min_version: "128.0", data_collection_permissions: { required: ["none"] } } };
+  writeFileSync("dist-firefox/manifest.json", JSON.stringify(m, null, 2) + "\n");
+}
+
 if (watch) {
   for (const b of builds) await (await esbuild.context(b)).watch();
   console.log("watching… (static/ is copied once; restart after editing it)");
 } else {
   await Promise.all(builds.map((b) => esbuild.build(b)));
+  if (process.argv.includes("--firefox")) firefoxCopy();
 }

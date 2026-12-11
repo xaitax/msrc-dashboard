@@ -9,7 +9,10 @@ import { MSRC_ORIGIN } from "../shared/urls";
 export const B2C_TOKEN_ENDPOINT =
   "https://msrcweb.b2clogin.com/msrcweb.onmicrosoft.com/b2c_1a_multitenant_signupsignin/oauth2/v2.0/token";
 export const B2C_CLIENT_ID = "1d13e529-99b8-48fe-a77d-844853ae25bf";
-const B2C_SCOPE = "https://msrcweb.onmicrosoft.com/msrc-api/user_impersonation openid profile";
+// `offline_access` makes B2C answer with a new refresh token and its lifetime
+// (14 days, live-checked 2026-12-11). Without it the login ends 14 days after
+// the portal sign-in no matter how often it is used.
+const B2C_SCOPE = "https://msrcweb.onmicrosoft.com/msrc-api/user_impersonation openid profile offline_access";
 
 const SNAPSHOT_KEY = "msalSnapshot"; // storage.local
 const AUTH_STATE_KEY = "authState"; // storage.local
@@ -71,6 +74,17 @@ export function refreshTokenFrom(snap: Snapshot | undefined | null): string | nu
   return null;
 }
 
+/** When the snapshot's refresh token expires (MSAL's `expiresOn`, epoch seconds), if it says. */
+export function refreshExpiryFrom(snap: Snapshot | undefined | null): number | null {
+  if (!snap) return null;
+  for (const [k, v] of Object.entries(snap)) {
+    if (!RT_KEY_RE.test(k) || !secretOf(v)) continue;
+    const s = Number((JSON.parse(v) as { expiresOn?: unknown }).expiresOn);
+    if (Number.isFinite(s) && s > 0) return s * 1000;
+  }
+  return null;
+}
+
 export function isUsableSnapshot(snap: Snapshot | undefined | null): boolean {
   return refreshTokenFrom(snap) !== null;
 }
@@ -97,13 +111,13 @@ export async function getAuthState(): Promise<AuthState> {
 
 /**
  * Store a snapshot pushed by a portal tab — but only one that carries a
- * refresh token. Empty or partial snapshots (tabs mid-login, failed seeds)
+ * refresh token. Empty or partial snapshots (tabs mid-login, signed-out tabs)
  * never replace a good session; only an explicit logout clears it.
  */
 export async function acceptSnapshot(entries: Snapshot, senderUrl?: string): Promise<boolean> {
   if (isUsableSnapshot(entries)) {
-    // Only a refresh token never seen before is a new login. A tab echoing what
-    // we seeded, or still holding a token we have since rotated, is not — and
+    // Only a refresh token never seen before is a new login. A tab still
+    // holding a token we already took, or have since rotated, is not — and
     // must never roll the stored token back.
     const rt = refreshTokenFrom(entries)!;
     const stored = refreshTokenFrom(await getStoredSnapshot());
@@ -111,6 +125,9 @@ export async function acceptSnapshot(entries: Snapshot, senderUrl?: string): Pro
     await rememberToken(rt);
     const wasOut = (await getAuthState()) !== "ok";
     await chrome.storage.local.set({ [SNAPSHOT_KEY]: entries, ...(wasOut || !(await getSessionInfo()).startedAt ? { [SESSION_STARTED_KEY]: Date.now() } : {}) });
+    const expiry = refreshExpiryFrom(entries);
+    if (expiry) await chrome.storage.local.set({ [SESSION_EXPIRY_KEY]: expiry });
+    else await chrome.storage.local.remove(SESSION_EXPIRY_KEY);
     await chrome.storage.session.remove(TOKEN_KEY);
     await setAuthState("ok");
     for (const cb of listeners) cb();
@@ -123,12 +140,6 @@ export async function acceptSnapshot(entries: Snapshot, senderUrl?: string): Pro
     await setAuthState("signed_out");
   }
   return false;
-}
-
-/** What new portal tabs get seeded with: only a session not known to be dead,
- *  so a re-login tab boots clean and performs a real sign-in. */
-export async function snapshotForSeeding(): Promise<Snapshot | undefined> {
-  return (await getAuthState()) === "ok" ? getStoredSnapshot() : undefined;
 }
 
 async function persistRotated(rotated: string): Promise<void> {
@@ -217,7 +228,9 @@ export async function installOriginRules(): Promise<void> {
       type: "modifyHeaders" as chrome.declarativeNetRequest.RuleActionType,
       requestHeaders: [{ header: "Origin", operation: "set" as chrome.declarativeNetRequest.HeaderOperation, value: MSRC_ORIGIN }],
     },
-    condition: { urlFilter: `||${host}/`, initiatorDomains: [chrome.runtime.id] },
+    // The extension's own origin host: the extension id in Chromium, a
+    // per-install UUID in Firefox.
+    condition: { urlFilter: `||${host}/`, initiatorDomains: [new URL(chrome.runtime.getURL("")).hostname] },
   });
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: DNR_RULE_IDS,

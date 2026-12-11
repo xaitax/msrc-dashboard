@@ -44,7 +44,7 @@ export function CaseFacts({ row }: { row: CaseRow }) {
   const hasUnread = typeof unread === "number" && unread > 0;
   const crossTenant = d["hasCrossTenantImpact"];
   const canary = d["devChannelRepro"];
-  const hasFacts = impact || row.points > 0 || hasUnread || crossTenant != null || canary != null;
+  const hasFacts = impact || (row.points ?? 0) > 0 || hasUnread || crossTenant != null || canary != null;
   const hasCvss = !!vector || row.advisoryCves.length > 0;
   const hasTechnical = row.cves.length || related || products.length || weaknesses.length || hasCvss;
 
@@ -54,7 +54,7 @@ export function CaseFacts({ row }: { row: CaseRow }) {
       {hasFacts && (
         <dl class="case-facts__rows">
           {impact && <Fact label="Severity / impact">{impact}</Fact>}
-          {row.points > 0 && <Fact label="Recognition points">{row.points} pts</Fact>}
+          {(row.points ?? 0) > 0 && <Fact label="Recognition points">{row.points} pts</Fact>}
           {crossTenant != null && <Fact label="Cross-tenant impact">{humanizeEnum(String(crossTenant))}</Fact>}
           {canary != null && <Fact label="Windows Insider Canary reproduction">{humanizeEnum(String(canary))}</Fact>}
           {hasUnread && <Fact label="Unread in portal">{unread}</Fact>}

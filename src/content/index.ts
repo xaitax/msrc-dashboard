@@ -1,41 +1,38 @@
 // Content script on https://msrc.microsoft.com/report/* (top frame, document_start).
-// Two jobs only: publish this tab's MSAL snapshot to the service
-// worker, and seed an empty tab from the stored snapshot so it boots logged in.
+// Publishes this tab's MSAL login to the service worker, and presses the
+// portal's "Sign in" button for a background re-login. It only reads the
+// portal's storage: the portal keeps its cache encrypted in localStorage under
+// a per-browser-session key, so a tab can no longer be seeded from outside.
 import { send, type Msg } from "../shared/protocol";
-import { isMsalKey } from "../shared/msal";
+import { isMsalKey, readMsalCache } from "../shared/msal";
 import { MSRC_ORIGIN } from "../shared/urls";
 
-function readMsal(): Record<string, string> {
+function msalItems(store: Storage): Record<string, string> {
   const out: Record<string, string> = {};
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const k = sessionStorage.key(i);
-    if (!k || !isMsalKey(k)) continue;
-    const v = sessionStorage.getItem(k);
-    if (v !== null) out[k] = v;
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i);
+      if (!k || !isMsalKey(k)) continue;
+      const v = store.getItem(k);
+      if (v !== null) out[k] = v;
+    }
+  } catch {
+    // storage disabled
   }
   return out;
 }
 
-async function seed(): Promise<void> {
-  if (Object.keys(readMsal()).some((k) => /refreshtoken/i.test(k))) return; // already logged in
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const snap = (await send({ type: "snapshot:get" })) as Record<string, string> | undefined;
-    if (snap && Object.keys(snap).length > 0) {
-      for (const [k, v] of Object.entries(snap)) {
-        try {
-          if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
-        } catch {
-          // storage full/disabled — best effort
-        }
-      }
-      return;
-    }
-    await new Promise((r) => setTimeout(r, 300));
-  }
+const hasRefreshToken = (e: Record<string, string>) => Object.keys(e).some((k) => /refreshtoken/i.test(k));
+
+/** The live login is in localStorage (encrypted); sessionStorage is the older
+ *  place and may still hold entries this extension once seeded. */
+async function readMsal(): Promise<Record<string, string>> {
+  const live = await readMsalCache(msalItems(localStorage), document.cookie);
+  return hasRefreshToken(live) ? live : { ...(await readMsalCache(msalItems(sessionStorage), "")), ...live };
 }
 
 function push(): void {
-  void send({ type: "snapshot:push", entries: readMsal() });
+  void readMsal().then((entries) => send({ type: "snapshot:push", entries }));
 }
 
 /** Background re-login: the signed-out portal only starts MSAL's login on a click. */
@@ -52,12 +49,10 @@ if (location.origin === MSRC_ORIGIN) {
     if (msg?.type === "relogin:start") sendResponse(pressSignIn());
     return false;
   });
-  void seed().finally(() => {
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", push, { once: true });
-    else push();
-    window.addEventListener("pagehide", push);
-    setInterval(push, 5 * 60 * 1000);
-    // MSAL finishes a redirect login shortly after load; catch that too.
-    setTimeout(push, 5000);
-  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", push, { once: true });
+  else push();
+  window.addEventListener("pagehide", push);
+  setInterval(push, 5 * 60 * 1000);
+  // MSAL finishes a redirect login some seconds after load; catch that too.
+  for (const ms of [2000, 5000, 15_000, 30_000]) setTimeout(push, ms);
 }

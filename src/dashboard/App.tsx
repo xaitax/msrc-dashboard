@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { errorText, send, type Msg } from "../shared/protocol";
 import { isGuid, isVulnId } from "../shared/ids";
-import { boardColumns, type CaseSort } from "./board";
+import { boardColumns, caseViewCounts, inCaseView, type CaseSort, type CaseView } from "./board";
 import { hasTag, tagCounts, tagKey } from "../core/annotations";
 import { Board, Drafts, SinceStrip } from "./components/Board";
 import { CasePanel } from "./components/CasePanel";
@@ -11,6 +11,7 @@ import { Header, NAV, type Page } from "./components/Header";
 import { Announcements } from "./components/Announcements";
 import { InternalsPage } from "./components/Internals";
 import { ProfilePage, RecognitionPage } from "./components/Pages";
+import type { RecognitionLocation } from "./components/Recognition";
 import { ActivityPage } from "./components/ActivityPage";
 import { PublicCveStrip } from "./components/PublicCves";
 import { Progress } from "./components/Progress";
@@ -27,7 +28,7 @@ import { ReleaseNotice } from "./components/ReleaseUpdate";
 import { isUnseen } from "../core/derive";
 
 
-type Route = { page: Page } | { page: "case"; rn: string } | { page: "new" } | { page: "draft"; id: string } | { page: "internals" };
+type Route = { page: Exclude<Page, "recognition"> } | { page: "recognition"; lists?: RecognitionLocation } | { page: "case"; rn: string } | { page: "new" } | { page: "draft"; id: string } | { page: "internals" };
 
 // Stable references: the components reload when these change.
 const portalSettings = () => loadSettings(fetch);
@@ -39,6 +40,10 @@ function parseHash(): Route {
   if (m && isVulnId(m[1])) return { page: "case", rn: m[1]! };
   if (h === "new") return { page: "new" };
   if (h === "internals") return { page: "internals" };
+  if (h === "recognition/lists" || h.startsWith("recognition/lists?")) {
+    const params = new URLSearchParams(h.slice("recognition/lists".length));
+    return { page: "recognition", lists: { edition: params.get("edition"), match: params.get("match") === "1" } };
+  }
   const d = /^draft=(.+)$/.exec(h);
   if (d && isGuid(d[1])) return { page: "draft", id: d[1]! };
   const page = NAV.find(([key]) => key === h)?.[0];
@@ -65,6 +70,7 @@ export function App() {
   const [query, setQuery] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [caseSort, setCaseSort] = useState<CaseSort>("recent");
+  const [caseView, setCaseView] = useState<CaseView>("all");
   const [exporting, setExporting] = useState(false);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
   const [portalReadFeedback, setPortalReadFeedback] = useState<{ error: boolean; text: string } | null>(null);
@@ -96,7 +102,11 @@ export function App() {
   }, [clearingPortalRead, reportApi]);
 
   const tags = useMemo(() => tagCounts(view?.rows.map((r) => r.annotation) ?? []), [view]);
-  const rows = useMemo(() => (view ? view.rows.filter((r) => searchHit(r, query.trim()) && (!tagFilter || hasTag(r.annotation.tags, tagFilter))) : []), [view, query, tagFilter]);
+  const viewCounts = useMemo(() => caseViewCounts(view?.rows ?? [], Date.now()), [view]);
+  const rows = useMemo(() => {
+    const now = Date.now();
+    return view ? view.rows.filter((r) => searchHit(r, query.trim()) && (!tagFilter || hasTag(r.annotation.tags, tagFilter)) && inCaseView(r, caseView, now)) : [];
+  }, [view, query, tagFilter, caseView]);
   const board = useMemo(() => boardColumns(rows, caseSort), [rows, caseSort]);
   useEffect(() => {
     if (view && tagFilter && !tags.some((t) => tagKey(t.tag) === tagFilter)) setTagFilter("");
@@ -184,7 +194,7 @@ export function App() {
           else go("cases");
         }}
         unseen={view.unseen}
-        recognitionTotals={view.rows.length ? { points: view.points.total, awarded: view.awards.total } : undefined}
+        recognitionTotals={view.rows.length ? view : undefined}
         query={query}
         onQuery={setQuery}
         searchRef={searchRef}
@@ -248,7 +258,7 @@ export function App() {
             <div class="boardbar__heading">
               <h1>Cases</h1>
               <span class="boardbar__count" aria-live="polite">
-                {query || tagFilter ? `${rows.length} of ${view.rows.length} cases` : `${rows.length} total`}
+                {query || tagFilter || caseView !== "all" ? `${rows.length} of ${view.rows.length} cases` : `${rows.length} total`}
               </span>
             </div>
             <div class="boardbar__controls">
@@ -257,6 +267,13 @@ export function App() {
                   Closed cases <CaseIcon name="down" />
                 </button>
               )}
+              <label class="sr-only" for="case-view">Show cases</label>
+              <select id="case-view" class="input" title="Show cases" value={caseView} onChange={(e) => setCaseView((e.target as HTMLSelectElement).value as CaseView)}>
+                <option value="all">All cases</option>
+                <option value="attention">Needs attention ({viewCounts.attention})</option>
+                <option value="recent">Updated in 7 days ({viewCounts.recent})</option>
+                <option value="active">Active ({viewCounts.active})</option>
+              </select>
               <label class="sr-only" for="case-tag-filter">Filter cases by tag</label>
               <select id="case-tag-filter" class="input" title="Filter cases by tag" value={tagFilter} onChange={(e) => setTagFilter((e.target as HTMLSelectElement).value)}>
                 <option value="">All tags</option>
@@ -268,13 +285,13 @@ export function App() {
                 <option value="tag">Tag A–Z</option>
                 <option value="title">Title A–Z</option>
               </select>
-              {(tagFilter || query) && <button class="link" onClick={() => { setTagFilter(""); setQuery(""); }}>Clear</button>}
+              {(tagFilter || query || caseView !== "all") && <button class="link" onClick={() => { setTagFilter(""); setQuery(""); setCaseView("all"); }}>Clear</button>}
             </div>
           </header>
           <SinceStrip events={view.events} rows={view.rows} stageCount={board.columns.length} onMarkSeen={() => void send({ type: "seen:mark" })} />
           {!query && !tagFilter && <PublicCveStrip unlinked={view.publicUnlinked} dismissed={view.publicDismissed} rows={view.rows} onOpen={openCase} />}
           {!query && !tagFilter && <Drafts drafts={view.drafts} unsavedNew={unsavedNewTitle()} onOpenDraft={(id) => go(`draft=${id}`)} onNew={() => go("new")} />}
-          <Board board={board} onOpen={openCase} searching={!!(query || tagFilter)} />
+          <Board board={board} onOpen={openCase} searching={!!(query || tagFilter || caseView !== "all")} />
         </main>
       ) : route.page === "case" ? (
         caseRow ? (
@@ -304,7 +321,7 @@ export function App() {
       ) : route.page === "activity" ? (
         <ActivityPage view={view} onMarkSeen={() => void send({ type: "seen:mark" })} onClearPortal={() => void clearPortalNotifications()} clearingPortalRead={clearingPortalRead} />
       ) : route.page === "recognition" ? (
-        <RecognitionPage view={view} />
+        <RecognitionPage view={view} lists={route.lists} />
       ) : (
         <InternalsPage loadSettings={portalSettings} loadInternals={portalInternals} />
       )}

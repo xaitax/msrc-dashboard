@@ -1,7 +1,4 @@
-// Where the researcher appears on MSRC's public recognition lists. Matching
-// is strict on purpose: the full acknowledgement name, the name without the
-// handle, or the handle itself — never a bare first name ("Jane" ≠ you).
-import { escapeRegExp } from "./text";
+// Where the researcher's opted-in public name appears in a published edition.
 
 export interface RankRow {
   rank: number;
@@ -14,52 +11,23 @@ export interface RankRow {
 
 export interface RecognitionData {
   year: number;
+  /** Last complete check of public sources. Older stored records have no coverage metadata. */
+  checkedAt?: number;
+  unavailable?: string[];
   leaderboards: { bountyProgram: string; period: string; year: number; leaderboardRanks: RankRow[] }[];
   honorableMentions: { year: number; researchers: { displayName: string }[] }[];
   allTime: { year: number; quarter: number | null; product: string | null; leaderboardRanks: RankRow[] }[];
   events?: { event: string; leaderboardRanks: RankRow[] }[];
 }
 
-export interface Placements {
-  leaderboards: { program: string; period: string; year: number; rank: number; of: number }[];
-  honorableMentions: number[];
-  allTime: { year: number; quarter: number | null; rank: number; of: number }[];
-  events: { event: string; rank: number; of: number }[];
+function normalizeName(name: string): string {
+  return String(name ?? "").normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
 }
 
-export function nameMatcher(acknowledgementName: string): (displayName: string) => boolean {
-  const full = acknowledgementName.trim().toLowerCase();
-  if (!full) return () => false;
-  const handle = /@([\w.-]{3,})/.exec(full)?.[1] ?? null;
-  const nameOnly = full.replace(/\(.*?\)/g, "").replace(/\s+/g, " ").trim();
-  const multiWord = nameOnly.split(" ").length >= 2;
-  const handleRe = handle ? new RegExp(`(^|[^\\w])@?${escapeRegExp(handle)}([^\\w]|$)`) : null;
-  return (displayName: string) => {
-    const dn = String(displayName ?? "").trim().toLowerCase();
-    if (!dn) return false;
-    if (dn === full || dn === nameOnly) return true;
-    if (multiWord && dn.includes(nameOnly)) return true;
-    return !!handleRe && handleRe.test(dn);
-  };
-}
-
-export function findPlacements(data: RecognitionData, acknowledgementName: string): Placements {
-  const isMe = nameMatcher(acknowledgementName);
-  const out: Placements = { leaderboards: [], honorableMentions: [], allTime: [], events: [] };
-  for (const t of data.leaderboards) {
-    const r = t.leaderboardRanks.find((x) => isMe(x.displayName));
-    if (r) out.leaderboards.push({ program: t.bountyProgram, period: t.period, year: t.year, rank: r.rank, of: t.leaderboardRanks.length });
-  }
-  for (const h of data.honorableMentions) if (h.researchers.some((x) => isMe(x.displayName))) out.honorableMentions.push(h.year);
-  for (const t of data.allTime) {
-    const r = t.leaderboardRanks.find((x) => isMe(x.displayName));
-    if (r) out.allTime.push({ year: t.year, quarter: t.quarter, rank: r.rank, of: t.leaderboardRanks.length });
-  }
-  for (const t of data.events ?? []) {
-    const r = t.leaderboardRanks.find((x) => isMe(x.displayName));
-    if (r) out.events.push({ event: t.event, rank: r.rank, of: t.leaderboardRanks.length });
-  }
-  return out;
+export function nameMatcher(publicName: string): (displayName: string) => boolean {
+  const name = normalizeName(publicName);
+  if (!name || name === "anonymous") return () => false;
+  return (displayName) => normalizeName(displayName) === name;
 }
 
 /** "ZDQ_LEADERBOARD2026" → "Zero Day Quest 2026". */
@@ -85,4 +53,62 @@ export function programLabel(p: string): string {
     .replace("Hyper V", "Hyper-V")
     .replace("Wip", "WIP")
     .replace("Dev Ops", "DevOps");
+}
+
+type PublicRow = Omit<RankRow, "rank"> & { rank?: number };
+export type Edition = {
+  id: string;
+  year: number;
+  title: string;
+  period: string;
+  fiscalEdition?: boolean;
+  category: string;
+  rows: PublicRow[];
+  /** An exact public label can be shared by several researchers, even in a single edition. */
+  nameMatch?: { name: string; rows: PublicRow[] };
+  mention?: boolean;
+};
+
+/** Keys identify the source table independently of its current order or a researcher's name. */
+export function publicEditions(data: RecognitionData | null, name: string): Edition[] {
+  if (!data) return [];
+  const editions: Edition[] = [];
+  for (const table of data.leaderboards) {
+    const program = table.bountyProgram;
+    const period = programLabel(table.period);
+    editions.push({
+      id: ["leaderboard", table.year, table.period, program].join("/"), year: table.year,
+      title: program === "ALL" ? "Most Valuable Researchers" : programLabel(program) + " leaderboard",
+      period: period + " " + table.year, fiscalEdition: table.period === "ANNUAL",
+      category: "Bounty leaderboards", rows: table.leaderboardRanks,
+    });
+  }
+  for (const table of data.allTime) {
+    const { year, product, quarter } = table;
+    // MSRC's archive encodes annual editions as 0 or a fractional quarter.
+    const annual = quarter !== null && (quarter === 0 || !Number.isInteger(quarter));
+    const title = annual ? "Annual ranking" : quarter ? "Quarterly ranking" : "Historical ranking";
+    editions.push({
+      id: ["archive", year, quarter ?? "", product ?? ""].join("/"), year,
+      title: title + (product ? " · " + programLabel(product) : ""),
+      period: annual ? "Annual " + year : quarter ? "Q" + quarter + " " + year : String(year),
+      fiscalEdition: annual, category: "Historical rankings", rows: table.leaderboardRanks,
+    });
+  }
+  for (const table of data.honorableMentions) {
+    editions.push({
+      id: "mentions/" + table.year, year: table.year, title: "Special Mentions", period: "FY" + table.year,
+      category: "Honourable mentions", rows: table.researchers, mention: true, fiscalEdition: true,
+    });
+  }
+  for (const table of data.events ?? []) {
+    const year = Number(table.event.match(/\d{4}$/)?.[0]) || data.year;
+    editions.push({ id: "event/" + table.event, year, title: eventLabel(table.event), period: "", category: "Events", rows: table.leaderboardRanks });
+  }
+  const matches = nameMatcher(name);
+  for (const edition of editions) {
+    const rows = edition.rows.filter(row => matches(row.displayName));
+    if (rows.length) edition.nameMatch = { name: name.trim(), rows };
+  }
+  return editions.sort((a, b) => b.year - a.year || a.category.localeCompare(b.category) || b.period.localeCompare(a.period) || a.title.localeCompare(b.title));
 }

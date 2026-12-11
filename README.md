@@ -2,113 +2,115 @@
 
 ## Executive summary
 
-MSRC Dashboard is a browser extension that makes the everyday vulnerability-reporting workflow
-easier to manage. Sign in to the [MSRC Researcher Portal](https://msrc.microsoft.com/report/vulnerability)
-once, then use the dashboard as your main workspace for drafting and submitting reports, attaching
-evidence, replying to cases, and managing planned disclosures. Before submission, you can preview
-your report and run MSRC's own AI assessment and report-quality checks.
-
-The dashboard brings your submissions into one local view and makes changes easier to spot: new
-messages, status and bounty updates, cases that need a response, disclosure timing, public CVEs,
-recognition points, and award totals. It renews your session in the background and sends desktop
-notifications, so you can keep up with your cases without repeatedly signing in or checking each
-one by hand.
-
-MSRC remains the source of truth. You can open any case in the portal when needed, while the
-dashboard handles most day-to-day researcher work in a more focused interface. Changes to the
-portal's API may require updates to the extension.
+MSRC Dashboard is a browser extension for researchers who report vulnerabilities to Microsoft. Sign
+in to the MSRC Researcher Portal once, then draft reports, send evidence and follow your cases from
+one workspace. The extension renews your session in the background and sends desktop notifications
+when a case changes. You can open the original portal from any case.
 
 > [!IMPORTANT]
-> **Unofficial, independent project.** MSRC Dashboard is not a Microsoft product and is not
-> affiliated with, sponsored by, or endorsed by Microsoft or the Microsoft Security Response
-> Center (MSRC).
+> **Unofficial, independent project.** MSRC Dashboard is not affiliated with or endorsed by
+> Microsoft or the Microsoft Security Response Center (MSRC).
 
-Licensed under the [MIT License](LICENSE).
+[Install the extension](#install) · [Security and privacy](#security-and-privacy) · [MIT license](LICENSE)
 
-![The board: cases in columns by MSRC stage, what changed since your last visit, and tags for cases that need attention](screenshots/board.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/board-dark.webp">
+  <img src="screenshots/board.webp" alt="Case board with recent changes above reports grouped by MSRC stage.">
+</picture>
 
-<sub>Case screenshots show real cases with identifying details scrambled and blurred. The report screenshot uses sample text.</sub>
+[Light](screenshots/board.webp) · [Dark](screenshots/board-dark.webp)
 
-## What it does
+The board shows what changed most recently, which cases need a reply, and how long each has been
+open. Filter by tag, sort by last activity, or press `/` to search case titles, notes and tags.
+Switch the view to the cases that need your reply, changed in the last 7 days, or are still open.
+The screenshots throughout this tour use fictional sample data.
 
-- **Board.** Your cases in columns by MSRC stage (New, Review / Repro, Develop, Pre-release,
-  Complete), with what changed since your last visit on top. A case MSRC has put on hold until you
-  reply is marked **Action required**. Cases near or past the 90-day disclosure mark, and cases MSRC
-  has gone quiet on, are tagged. Search with `/`, step through cases with `j` and `k`.
-- **Private case workspace.** Add a free-text note and any Unicode tags to each case, such as a
-  service, driver, or research theme. Tags and a note preview sit below the case title; the editor
-  opens when needed. Reuse tags from suggestions, select a case tag to filter the board, or use the
-  compact board controls to filter and sort by tag or title. Board cards show tags and private-note
-  presence as quiet text; the latest activity sits beside its date. Board search also finds notes and
-  tags. This data stays in the browser's extension storage: it is never sent to MSRC and is excluded
-  from the report export.
-- **Case page.** The portal's case data, including cross-tenant impact and Canary reproduction answers, plus one timeline of messages, status changes (with
-  the exact time from MSRC's notification feed) and file uploads. On top: the case's day against the
-  90-day mark and when MSRC last wrote, MSRC's banner for the case, and the portal's explanation of
-  what the status means and what, if anything, you should do.
-  Messages and report text render as Markdown.
-- **Notifications.** A desktop notification when MSRC replies, a status or bounty changes, or a CVE
-  appears. It checks every 2 minutes (two requests when nothing changed) and re-reads everything
-  every 6 hours.
-- **Public CVEs.** Reads Microsoft's public Security Update Guide for CVEs that credit you, which
-  often appear before MSRC updates the case. It suggests the matching case and you confirm it.
-- **Recognition and bounties.** Recognition points per case (the portal stores them but doesn't
-  show them), leaderboards, and the bounty awards added up across your cases.
-- **Reports.** MSRC's report form on one page: drafts saved on MSRC, local autosave, attachments
-  encrypted the same way the portal does it, a checklist of what MSRC requires, active-exploit
-  details, MSRC's AI case assessment and quality checks before submission, and a typed
-  confirmation before submitting. Running the checks saves a draft on MSRC first.
-- **Messages.** A message box on each case, with a preview before anything is sent.
-- **Planned disclosures.** Add, change or cancel a planned talk or blog post on a submitted case,
-  as on the portal's Disclosure tab. Each change is confirmed in a dialog first.
-- **MSRC announcements.** The portal's site-wide alert and banners appear at the top, dismissible.
-- **Appearance.** The dashboard follows your system theme by default. Choose Light or Dark under
-  **Profile → Appearance** to set a preference for this browser.
-- **Portal internals.** A page (linked from Profile) showing what the portal publishes about
-  itself: its AI pre-screening setup, the environments compiled into its script, and its feature
-  flags with MSRC's own descriptions.
-- **Export.** One JSON file with everything about your cases, including a field guide for an LLM.
-- **Staying signed in.** The portal's session is kept alive and renewed in a background tab, so
-  there's no daily sign-in.
+## Dashboard tour
 
-## A look around
+### Activity
 
-### A case
+See when MSRC replied, a case changed stage, or a bounty entered review. The feed groups updates
+by day and keeps them visible after you read them. Filter by MSRC messages, case changes, or your
+own activity. Open an update to go directly to its case.
 
-![A case page: pipeline stage, day 120 against the 90-day mark, MSRC's note on the case, the case fields and a planned disclosure](screenshots/case.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/activity-dark.webp">
+  <img src="screenshots/activity.webp" alt="Activity feed with dated groups, event times and links to the affected cases.">
+</picture>
 
-Everything about a case on one page: where it is in MSRC's pipeline, its day against the 90-day
-disclosure mark, MSRC's explanation of the status, every field the portal has, and your planned
-disclosures. When MSRC puts a case on hold until you reply, a red **Action required** box
-appears here, and **Reply to MSRC** takes you straight to the message box.
+[Light](screenshots/activity.webp) · [Dark](screenshots/activity-dark.webp)
 
-### Messages
+### Case details
 
-![The end of a case timeline: a status change and two MSRC messages, with the message box below](screenshots/timeline.webp)
+Open a case to see its stage, time until the 90-day mark, last MSRC activity and the next step.
+Manage a planned disclosure, inspect CVSS scores, or check the reported cross-tenant impact and
+Windows Insider Canary reproduction answers. While MSRC’s feedback survey for a case is open, the
+case links to it. Add a private note or Unicode tags to track a
+component, service or follow-up. These stay in your browser and are excluded from exports.
+Use `j` and `k` to step between cases.
 
-Messages, status changes and uploads in one timeline, with what's new since your last visit
-marked. You write back from the same page, in Markdown.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/case-dark.webp">
+  <img src="screenshots/case.webp" alt="Case detail with its stage, report information and MSRC status guidance.">
+</picture>
 
-<img src="screenshots/message.webp" alt="The confirmation before sending: the case, the topic and the message as MSRC will get it" width="560">
+[Light](screenshots/case.webp) · [Dark](screenshots/case-dark.webp)
 
-Nothing goes to MSRC until you've seen the message in a preview and confirmed it.
+### Messages and evidence
 
-### Reports
+Read replies, status changes and file uploads in a single timeline, including evidence added after
+submission. Messages show their topic, and flagged ones carry a red marker: jump to them, or flag
+and unflag any message. Write a Markdown reply and review it before sending.
+Opening a case marks its synced portal bell notifications as read. Use **Clear MSRC bell** in
+Activity to clear notifications across all cases.
 
-![The new report form with a sample title, Markdown preview, and ready-to-submit checklist](screenshots/report.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/timeline-dark.webp">
+  <img src="screenshots/timeline.webp" alt="A case timeline showing the order of correspondence and uploaded evidence.">
+</picture>
 
-MSRC's report sections in the portal's order—proof of concept, security impact, acknowledgement,
-public disclosure, and additional information—with a checklist of what MSRC requires before you submit. Use
-**Preview report** for a local Markdown preview of the complete report text, or the Write/Preview
-tabs beside individual text fields. Drafts are saved on MSRC, and your text is also kept locally as
-you type.
+[Light](screenshots/timeline.webp) · [Dark](screenshots/timeline-dark.webp)
+
+### Report editor
+
+Write a report in the portal’s section order, preview Markdown and use the checklist to find missing
+fields. The editor autosaves text locally and encrypts attachments before upload. You can save a
+draft to MSRC or run its AI assessment and quality checks, which save a draft first. Preview the
+full report before confirming submission.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/report-dark.webp">
+  <img src="screenshots/report.webp" alt="The new report editor with a sample draft and a checklist of submission requirements.">
+</picture>
+
+[Light](screenshots/report.webp) · [Dark](screenshots/report-dark.webp)
 
 ### Recognition and bounties
 
-![The Recognition page: bounties added up across cases, points per case and quarter, and MSRC's leaderboards](screenshots/recognition.webp)
+See your recorded awards, pending bounty decisions and recognition points. Open **Case points** to
+see which cases contributed. **Published lists** lets you browse MSRC’s leaderboards and Special
+Mentions by edition. Entries that share your preferred name are labelled as name matches because the
+public lists omit researcher IDs.
 
-Your bounties added up across all cases, recognition points per case and quarter, and where you
-stand on MSRC's leaderboards.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/recognition-dark.webp">
+  <img src="screenshots/recognition.webp" alt="Recognition overview with award totals, case points, bounty reviews and published name matches.">
+</picture>
+
+[Light](screenshots/recognition.webp) · [Dark](screenshots/recognition-dark.webp)
+
+### Other tools
+
+- **Public CVEs.** The dashboard checks Microsoft’s Security Update Guide for acknowledgements and
+  suggests case matches for you to confirm. Linked advisories include Microsoft’s published severity
+  and scores where available.
+- **Exports.** Download all cases or a selection as JSON, with report text, messages, status history,
+  attachment names and a field guide for analysis.
+- **Profile.** See whether MSRC has verified your account. Follow the system theme or choose Light
+  or Dark under **Appearance**. **Portal
+  internals** shows the portal’s published feature flags, environments and AI pre-screening settings.
+- **Sync and announcements.** The extension checks for changes every two minutes and runs a full
+  refresh every six hours. Portal announcements appear at the top of the dashboard.
 
 ## Install
 
@@ -126,6 +128,14 @@ Node.js 22.12 or later:
    and messages and takes about a minute.
 
 Keep Developer mode on. With it off, Brave and Chrome may disable unpacked extensions on restart.
+
+### Firefox (experimental)
+
+Releases also include `msrc-dashboard-<version>-firefox.zip` for Firefox 128 or later, and
+`npm run build:firefox` writes the same files to `dist-firefox/`. This build has not been tested
+in Firefox yet. Release versions of Firefox only load unsigned add-ons temporarily: open
+`about:debugging`, choose **This Firefox** → **Load Temporary Add-on** and pick the zip. It is
+removed when Firefox restarts.
 
 ### Updates
 
@@ -149,8 +159,9 @@ Read this before installing.
   the portal's session, including its refresh token, in the extension's storage inside your browser
   profile. Anyone who can read that profile can act as you on the portal until the token expires.
   Use it only in a profile you trust.
-- **Signed-in portal tabs are seeded.** A new tab on `msrc.microsoft.com/report` gets that session
-  copied in, so it doesn't bounce to the sign-in page.
+- **The portal's sign-in is read, not changed.** On `msrc.microsoft.com/report` the extension reads
+  the portal's own token cache (decrypting it with the portal's session cookie). It writes nothing
+  into the portal's storage.
 - **Local storage.** Cases, messages, notes, tags and settings live in the browser's own storage.
   The dashboard contacts Microsoft's portal, API and sign-in service for case work. Notes and tags
   are not encrypted separately. Removing the extension or clearing its storage deletes them.
@@ -159,9 +170,10 @@ Read this before installing.
   credentials. There is no telemetry.
 - **The public CVE check sends nothing about you.** It reads the Security Update Guide without
   signing in, and matches your credit name on your machine.
-- **Nothing is sent to MSRC without a click.** Saving a draft, attaching a file, submitting,
-  sending a message and changing a planned disclosure are each an explicit action. Submitting,
-  attaching, sending and cancelling a disclosure ask for confirmation, because none can be undone.
+- **Writing to MSRC.** Saving a server draft, attaching a file, submitting a report, sending a
+  message or changing a planned disclosure each takes an explicit action. Submissions, attachments,
+  replies and disclosure cancellations ask for confirmation. Opening a case marks its synced portal
+  notifications as read.
 - **Exports contain your portal case data** (titles, report text, messages), but not login tokens or
   private notes and tags.
 

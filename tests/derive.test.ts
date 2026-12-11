@@ -28,3 +28,25 @@ describe("humanizeEnum", () => {
     expect(humanizeEnum(null)).toBe("");
   });
 });
+
+import { feedbackUrl as _feedbackUrl, messageTopics as _messageTopics } from "../src/core/derive";
+
+describe("messageTopics", () => {
+  it("uses the portal's names and leaves the template marker to isAutomatic", () => {
+    expect(_messageTopics({ raw: { topicList: ["AutoNotification", "CaseStatus", "EmailCommunication", "CaseStatus"] } })).toEqual(["Case status", "Email communication"]);
+    expect(_messageTopics({ raw: { topicList: ["SomethingNew", 7] } })).toEqual(["Something New"]);
+    expect(_messageTopics({ raw: {} })).toEqual([]);
+  });
+});
+
+describe("feedbackUrl", () => {
+  const c = (link: unknown) => ({ list: { raw: { csatSurveyLink: link } }, detail: null });
+  it("offers MSRC's survey only while it is active, on https and a Microsoft host", () => {
+    expect(_feedbackUrl(c({ state: "Active", url: "https://customervoice.microsoft.com/Pages/ResponsePage.aspx?id=abc" }))).toBe("https://customervoice.microsoft.com/Pages/ResponsePage.aspx?id=abc");
+    expect(_feedbackUrl(c({ state: "Expired", url: null }))).toBeNull();
+    expect(_feedbackUrl(c({ state: "Active", url: "http://customervoice.microsoft.com/x" }))).toBeNull();
+    expect(_feedbackUrl(c({ state: "Active", url: "https://evilmicrosoft.com/x" }))).toBeNull();
+    expect(_feedbackUrl(c({ state: "Active", url: "javascript:alert(1)" }))).toBeNull();
+    expect(_feedbackUrl(c(null))).toBeNull();
+  });
+});

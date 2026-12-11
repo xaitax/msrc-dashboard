@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-firefox/
+release/
 *.log
 
 # Local browser session and research material; never include in a release.

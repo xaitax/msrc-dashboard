@@ -47,11 +47,14 @@ export interface FileRecord {
 /** A portal draft: listed for "continue editing", never diffed or notified. */
 export interface DraftRef {
   id: string; // report GUID
-  reportNumber: VulnId;
+  reportNumber: VulnId | null;
   title: string;
   createdOn: string | null;
   lastActivityOn: string | null;
 }
+
+/** A saved draft can already have its edit GUID before MSRC assigns a report number. */
+export type ReportListEntry = ReportListItem | (DraftRef & { status: "DRAFT"; reportNumber: null });
 
 export interface CaseRecord {
   reportNumber: VulnId;

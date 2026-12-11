@@ -17,7 +17,6 @@ import {
   onSnapshotAccepted,
   setAuthState,
   SignedOutError,
-  snapshotForSeeding,
 } from "./auth";
 import { caseFromNotificationId, notifySignedOut, openDashboard, showNotifications, updateBadge } from "./notify";
 import { createCycle } from "./cycle";
@@ -143,8 +142,6 @@ chrome.runtime.onMessage.addListener((msg: Msg, sender, sendResponse) => {
         if (ok && wasSignedOut) void cycle("poll"); // resume right away after a fresh login
         return;
       }
-      case "snapshot:get":
-        return sendResponse(fromPortal ? await snapshotForSeeding() : undefined);
       case "sync:now":
         if (!fromExtensionPage) return sendResponse(false);
         sendResponse(true);

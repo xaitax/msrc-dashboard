@@ -1,6 +1,7 @@
 import type { AppState } from "../../shared/protocol";
 import { formatUsd } from "../../core/awards";
 import { ago, sessionLine } from "../format";
+import type { ViewModel } from "../data";
 import { CaseIcon } from "./CaseIcon";
 import { Progress } from "./Progress";
 
@@ -13,7 +14,7 @@ interface Props {
   /** The title: back to the cases board, search cleared. */
   onHome: () => void;
   unseen: number;
-  recognitionTotals?: { points: number; awarded: number };
+  recognitionTotals?: Pick<ViewModel, "points" | "awards" | "rows">;
   query: string;
   onQuery: (q: string) => void;
   searchRef: { current: HTMLInputElement | null };
@@ -50,6 +51,9 @@ function Icon({ name }: { name: keyof typeof ICON_PATHS }) {
 
 export function Header(p: Props) {
   const s = p.state;
+  const totals = p.recognitionTotals;
+  const partialPoints = totals && (!s.baselineDone || totals.points.missing > 0);
+  const partialAwards = totals && (!s.baselineDone || totals.awards.missingAmounts > 0 || totals.awards.missingDetails > 0);
   const lastSync = s.lastSyncAt === null ? "Not synced yet" : `Synced ${Date.now() - s.lastSyncAt < 60_000 ? "just now" : ago(s.lastSyncAt)}`;
   const status = s.syncing ? "Syncing…" : s.lastError ? "Sync failed" : lastSync;
   const syncTitle = [
@@ -96,7 +100,7 @@ export function Header(p: Props) {
           </label>
         )}
       </div>
-      {p.recognitionTotals && (
+      {totals && (
         <a class="top__totals" href="#recognition" onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
@@ -104,11 +108,11 @@ export function Header(p: Props) {
         }}>
           <span class="top__points">
             <CaseIcon name="points" />
-            <span><strong>{p.recognitionTotals.points.toLocaleString()}</strong> pts</span>
+            <span><strong>{totals.points.missing === totals.rows.length ? "—" : totals.points.total.toLocaleString()}</strong> {partialPoints ? "known pts" : "pts"}</span>
           </span>{" "}
           <span class="top__awarded">
             <CaseIcon name="award" />
-            <span><strong>{formatUsd(p.recognitionTotals.awarded)}</strong> awarded</span>
+            <span><strong>{partialAwards && totals.awards.awarded.length === totals.awards.missingAmounts ? "—" : formatUsd(totals.awards.total)}</strong> {partialAwards ? "known awards" : "awarded"}</span>
           </span>
         </a>
       )}

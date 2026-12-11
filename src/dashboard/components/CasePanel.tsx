@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { humanizeEnum, MSRC_SENDER } from "../../core/derive";
+import { feedbackUrl, humanizeEnum, MSRC_SENDER } from "../../core/derive";
 import type { CaseRow, ViewModel } from "../data";
 import { caseLabel, dayDate, when } from "../format";
 import { buildTimeline } from "../../core/timeline";
@@ -87,7 +87,9 @@ export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row:
   const updatingFlag = useRef(false);
   const flagLookupVersion = useRef(0);
   useEffect(() => {
-    if (!hasFlag || view.state.auth !== "ok" || updatingFlag.current) return;
+    // Always asked: flags set in the portal on older messages never reach the
+    // stored copies (a poll only reads the newest message page).
+    if (view.state.auth !== "ok" || updatingFlag.current) return;
     const version = ++flagLookupVersion.current;
     let active = true;
     void (async () => {
@@ -102,24 +104,24 @@ export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row:
       }
     })();
     return () => { active = false; };
-  }, [api, hasFlag, row.reportNumber, view.state.auth, view.state.lastSyncStartedAt]);
-  const unflag = async (id: string, messageRow: HTMLLIElement | null) => {
+  }, [api, row.reportNumber, view.state.auth, view.state.lastSyncStartedAt]);
+  const setFlag = async (id: string, on: boolean, messageRow: HTMLLIElement | null) => {
     if (updatingFlag.current || view.state.auth !== "ok") return;
     updatingFlag.current = true;
     flagLookupVersion.current++;
-    setFlagAction({ id, pending: true, feedback: "Removing flag…" });
+    setFlagAction({ id, pending: true, feedback: on ? "Flagging…" : "Removing flag…" });
     let feedback: string;
     let accepted = false;
     try {
-      await api.unflagMessage(id);
+      await api.setMessageFlag(id, on);
       accepted = true;
       const matches = await api.flaggedMessages(row.reportNumber);
       setFlagged((previous) => updateFlagLookup(previous, matches));
       setFlagError(false);
-      if (matches.some((m) => m.id === id)) {
-        feedback = "MSRC still lists this message as flagged.";
+      if (matches.some((m) => m.id === id) !== on) {
+        feedback = on ? "MSRC doesn’t list this message as flagged yet." : "MSRC still lists this message as flagged.";
       } else {
-        feedback = "Flag removed.";
+        feedback = on ? "Flagged." : "Flag removed.";
         if (messageRow?.contains(document.activeElement)) messageRow.focus();
         syncSoon();
       }
@@ -127,8 +129,8 @@ export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row:
       feedback = accepted
         ? "MSRC accepted the request, but the flag could not be verified. Reopen the case to check."
         : e instanceof WriteError && e.status === 403
-          ? "MSRC denied permission to unflag this message."
-          : `Could not unflag this message. ${errorText(e)}`;
+          ? `MSRC denied permission to ${on ? "flag" : "unflag"} this message.`
+          : `Could not ${on ? "flag" : "unflag"} this message. ${errorText(e)}`;
     } finally {
       updatingFlag.current = false;
     }
@@ -143,6 +145,7 @@ export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row:
   const events = useMemo(() => view.events.filter((e) => e.reportNumber === row.reportNumber), [view, row.reportNumber]);
   const ownMessages = useMemo(() => msgs.filter((m) => m.senderName !== MSRC_SENDER).map((m) => ({ body: m.body, createdOn: m.createdOn })), [msgs]);
   const timeline = useMemo(() => buildTimeline(row.record, timelineMessages, events, view.history[row.reportNumber] ?? []), [row.record, timelineMessages, events, view.history]);
+  const survey = feedbackUrl(row.record);
   const disclosures = (d["disclosureEventList"] as Record<string, unknown>[] | null | undefined) ?? [];
   const sections = REPORT_FIELDS.filter(([key]) => d[key] != null && d[key] !== "");
   const tabs = [
@@ -224,7 +227,7 @@ export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row:
 
           <div class="panel__body" id="case-view-timeline" role="tabpanel" aria-labelledby="case-tab-timeline" hidden={tab !== "timeline"}>
             <CaseTimeline items={timeline} flagged={flaggedIds} flagStatus={flagStatus} flagAction={flagAction}
-              onUnflag={view.state.auth === "ok" ? unflag : undefined} />
+              onSetFlag={view.state.auth === "ok" ? setFlag : undefined} />
             <MessageBox api={api} reportNumber={row.reportNumber} caseLabel={caseLabel(row)} ownMessages={ownMessages} onSent={syncSoon} />
           </div>
 
@@ -281,6 +284,7 @@ export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row:
             </div>
             <CaseTime clock={row.clock} />
             {!row.actionNeeded && <CaseGuide api={api} row={row} onReply={writeToMsrc} compact />}
+            {survey && <p class="case-survey"><a href={survey} target="_blank" rel="noopener">Give MSRC feedback on this case</a> <span class="muted">(MSRC's survey, opens at Microsoft)</span></p>}
           </section>
           <CaseFacts row={row} />
           <section class="case-context__card plan-wrap" aria-labelledby="plan-h">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boardColumns, sinceStrip } from "../src/dashboard/board";
-import { findPlacements } from "../src/core/recognition";
+import { publicEditions } from "../src/core/recognition";
 import { buildView, groupFeed } from "../src/dashboard/data";
 import type { AppState } from "../src/shared/protocol";
 import type { ChangeEvent } from "../src/shared/types";
@@ -99,30 +99,84 @@ describe("boardColumns", () => {
   });
 });
 
-describe("findPlacements", () => {
+describe("public recognition editions", () => {
   const data = {
     year: 2026,
     leaderboards: [
       { bountyProgram: "ALL", period: "ANNUAL", year: 2026, leaderboardRanks: [{ rank: 1, displayName: "Someone" }, { rank: 2, displayName: "Jane Researcher (@janer)" }] },
       { bountyProgram: "EDGE_ON_CHROMIUM", period: "ANNUAL", year: 2026, leaderboardRanks: [{ rank: 1, displayName: "Jane" }] },
     ],
-    honorableMentions: [{ year: 2026, researchers: [{ displayName: "Other" }, { displayName: "jane researcher" }] }],
-    allTime: [{ year: 2026, quarter: 2, product: null, leaderboardRanks: [{ rank: 40, displayName: "janer" }] }],
+    honorableMentions: [{ year: 2026, researchers: [{ displayName: "Other" }, { displayName: " jane   researcher (@JANER) " }] }],
+    allTime: [{ year: 2026, quarter: 2, product: "EDGE", leaderboardRanks: [{ rank: 40, displayName: "Jane Researcher (@janer)" }] }],
   };
-  it("matches the full acknowledgement name or handle, never a bare first name", () => {
-    const p = findPlacements(data, "Jane Researcher (@janer)");
-    expect(p.leaderboards).toEqual([{ program: "ALL", period: "ANNUAL", year: 2026, rank: 2, of: 2 }]);
-    expect(p.honorableMentions).toEqual([2026]);
-    expect(p.allTime).toEqual([{ year: 2026, quarter: 2, rank: 40, of: 1 }]);
+  it("matches the published name and retains the exact product and period", () => {
+    const matches = publicEditions(data, "Jane Researcher (@janer)").filter((e) => e.nameMatch);
+    expect(matches).toHaveLength(3);
+    expect(matches.map((e) => [e.id, e.nameMatch?.rows[0]?.rank, e.rows.length])).toEqual(expect.arrayContaining([
+      ["leaderboard/2026/ANNUAL/ALL", 2, 2], ["mentions/2026", undefined, 2], ["archive/2026/2/EDGE", 40, 1],
+    ]));
   });
   it("finds nothing for an empty name", () => {
-    expect(findPlacements(data, "").leaderboards).toEqual([]);
+    expect(publicEditions(data, "").some((e) => e.nameMatch)).toBe(false);
+  });
+  it("keeps both exact namesakes together, excluding substring and anonymous matches", () => {
+    const sameName = [{ rank: 1, displayName: "Ana Lo" }, { rank: 2, displayName: "Ana Lo" }, { rank: 3, displayName: "Anonymous" }];
+    const sample = { ...data, leaderboards: [{ ...data.leaderboards[0]!, leaderboardRanks: sameName }] };
+    for (const name of ["Ana", "Anonymous"]) expect(publicEditions(sample, name).some((e) => e.nameMatch)).toBe(false);
+    const matches = publicEditions(sample, "Ana Lo").flatMap(e => e.nameMatch?.rows ?? []);
+    expect(matches).toEqual(sameName.slice(0, 2));
+  });
+  it("preserves a tied published rank and counts the full edition", () => {
+    const tied = [{ rank: 1, displayName: "Other" }, { rank: 1, displayName: "A. Sample" }, { rank: 3, displayName: "Third" }];
+    const sample = { ...data, allTime: [{ year: 2025, quarter: 4, product: null, leaderboardRanks: tied }] };
+    const edition = publicEditions(sample, "A. Sample").find((e) => e.id === "archive/2025/4/");
+    expect(edition?.nameMatch?.rows[0]?.rank).toBe(1);
+    expect(edition?.rows).toHaveLength(3);
   });
 });
 
-describe("findPlacements with Zero Day Quest", () => {
-  it("finds the researcher on an event leaderboard", () => {
+describe("public event editions", () => {
+  it("finds the published name on an event leaderboard", () => {
     const data = { year: 2026, leaderboards: [], honorableMentions: [], allTime: [], events: [{ event: "ZDQ_LEADERBOARD2026", leaderboardRanks: [{ rank: 4, displayName: "Jane Researcher (@janer)" }] }] };
-    expect(findPlacements(data, "Jane Researcher (@janer)").events).toEqual([{ event: "ZDQ_LEADERBOARD2026", rank: 4, of: 1 }]);
+    const entries = publicEditions(data, "Jane Researcher (@janer)");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: "event/ZDQ_LEADERBOARD2026", nameMatch: { rows: [{ rank: 4 }] } });
+    expect(entries[0]?.rows).toHaveLength(1);
+  });
+});
+
+describe("MSRC archive periods", () => {
+  it.each([
+    [2.5, "Annual ranking", "Annual 2023", true, "archive/2023/2.5/"],
+    [0, "Annual ranking", "Annual 2023", true, "archive/2023/0/"],
+    [2, "Quarterly ranking", "Q2 2023", false, "archive/2023/2/"],
+    [null, "Historical ranking", "2023", false, "archive/2023//"],
+  ] as const)("labels period %s and preserves its source link", (quarter, title, period, fiscalEdition, id) => {
+    const data = { year: 2023, allTime: [{ year: 2023, quarter, product: null, leaderboardRanks: [] }], leaderboards: [], honorableMentions: [] };
+    expect(publicEditions(data, "")[0]).toMatchObject({ title, period, fiscalEdition, id });
+  });
+});
+
+import { caseViewCounts, inCaseView } from "../src/dashboard/board";
+
+describe("case views (the portal's summary tiles)", () => {
+  const now = Date.parse("2026-12-11T10:00:00Z");
+  const view = buildView(
+    [
+      caseRec("VULN-1", { status: "REVIEW_REPRO", statusReason: "ADDITIONAL_INFORMATION_NEEDED" }, { list: { status: "REVIEW_REPRO", statusReason: "ADDITIONAL_INFORMATION_NEEDED", lastActivityOn: "2026-11-01T00:00:00Z" } }),
+      caseRec("VULN-2", { status: "DEVELOP" }, { list: { status: "DEVELOP", lastActivityOn: "2026-12-09T00:00:00Z" } }),
+      caseRec("VULN-3", { status: "COMPLETE" }, { list: { status: "COMPLETE", lastActivityOn: "2026-12-10T00:00:00Z" } }),
+      caseRec("VULN-4", { status: "COMPLETE" }, { list: { status: "COMPLETE", lastActivityOn: "2026-06-01T00:00:00Z" } }),
+    ],
+    [], [], STATE,
+  );
+  const ids = (v: Parameters<typeof inCaseView>[1]) => view.rows.filter((r) => inCaseView(r, v, now)).map((r) => r.reportNumber).sort();
+
+  it("needs attention = MSRC asked for information; recent = 7 days; active = open", () => {
+    expect(ids("attention")).toEqual(["VULN-1"]);
+    expect(ids("recent")).toEqual(["VULN-2", "VULN-3"]);
+    expect(ids("active")).toEqual(["VULN-1", "VULN-2"]);
+    expect(ids("all")).toHaveLength(4);
+    expect(caseViewCounts(view.rows, now)).toEqual({ attention: 1, recent: 2, active: 2 });
   });
 });

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0 (2026-12-11)
+
+### Added
+
+- **Recognition.** See awards and case points side by side, with per-case details, open and closed award amounts, and the default payout provider. Missing amounts are marked explicitly.
+- **Published lists.** Browse and search MSRC’s leaderboards, historical rankings, and fiscal-year honourable mentions. Select an edition to inspect entries matching your preferred name.
+- **Case views.** Show all cases, those needing your reply, those updated in the last 7 days, or the open ones, matching the portal’s summary tiles.
+- **Message topics.** Messages show their topic (Case status, Bounty, Email communication and so on).
+- **Feedback survey.** A case links to MSRC’s satisfaction survey while it is open.
+- **Account verification.** Profile shows whether MSRC has verified your account.
+- **Firefox build (experimental).** Releases include `msrc-dashboard-<version>-firefox.zip`, and `npm run build:firefox` writes `dist-firefox/`. It has not been tested in Firefox yet.
+
+### Improved
+
+- **Sign-in renews itself.** A sign-in used to end 14 days after you logged in to the portal. Each token refresh now starts a new 14 days, and the sync tooltip shows the end date. The dashboard no longer copies its session into portal tabs.
+
+### Fixed
+
+- **Sign-in fixed.** The portal moved its login to encrypted browser storage, so the dashboard no longer noticed a new sign-in and stayed signed out. It reads the new storage now.
+- **Flagged messages.** Messages flagged in the portal were missing on some cases. They now show with a red marker, and any message can be flagged or unflagged from the case page. A message you marked “response required” says so.
+
 ## 0.5.0 (2026-11-24)
 
 ### Added

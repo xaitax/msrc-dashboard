@@ -2,8 +2,8 @@
 // minted by auth.ts; the DNR rule rewrites Origin so the API accepts them.
 // The service worker only reads. Report writes (drafts, attachments, submit)
 // run in the dashboard page via src/dashboard/reportApi.ts.
-import { isCveId, isVulnId } from "../shared/ids";
-import type { FileRecord, RawObject, ReportDetail, ReportListItem, ThreadMessage, VulnId } from "../shared/types";
+import { isCveId, isGuid, isVulnId } from "../shared/ids";
+import type { FileRecord, RawObject, ReportDetail, ReportListEntry, ReportListItem, ThreadMessage, VulnId } from "../shared/types";
 import { getAccessToken, invalidateAccessToken } from "./auth";
 import { DETAIL_QUERY, LIST_QUERY } from "./queries";
 import type { SyncApi } from "./sync";
@@ -61,8 +61,17 @@ export async function apiFetch(url: string, init: RequestInit = {}, what = url):
   throw new ApiError(401, what);
 }
 
-export async function gql<T>(query: string, variables: Record<string, unknown>, what: string): Promise<T> {
-  const r = (await apiFetch(GRAPHQL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, variables }) }, what)) as {
+export async function gql<T>(query: string, variables: Record<string, unknown>, what: string, access: "account" | "public" = "account"): Promise<T> {
+  const init: RequestInit = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, variables }) };
+  let payload: unknown;
+  if (access === "public") {
+    const resp = await fetch(GRAPHQL, { ...init, credentials: "omit", signal: AbortSignal.timeout(20_000) });
+    if (!resp.ok) throw new ApiError(resp.status, what);
+    payload = await resp.json();
+  } else {
+    payload = await apiFetch(GRAPHQL, init, what);
+  }
+  const r = payload as {
     data?: T;
     errors?: { message: string }[];
   };
@@ -121,16 +130,33 @@ export function normalizeFile(raw: RawObject): FileRecord | null {
 
 export const msrcApi: SyncApi = {
   async listReports() {
-    const out: ReportListItem[] = [];
-    for (let skip = 0; skip < 5000; skip += LIST_PAGE) {
-      const d = await gql<{ vulnerabilityReports: { items: RawObject[]; pageInfo?: { hasNextPage?: boolean } } }>(LIST_QUERY, { skip, take: LIST_PAGE }, "list reports");
-      for (const raw of d.vulnerabilityReports.items ?? []) {
-        const item = normalizeListItem(raw);
-        if (item) out.push(item);
+    const out: ReportListEntry[] = [];
+    const seen = new Set<string>();
+    let skip = 0;
+    while (true) {
+      const { vulnerabilityReports: page } = await gql<{
+        vulnerabilityReports: { items: RawObject[]; totalCount: number; pageInfo: { hasNextPage: boolean } };
+      }>(LIST_QUERY, { skip, take: LIST_PAGE }, "list reports");
+      if (!Array.isArray(page?.items) || typeof page.pageInfo?.hasNextPage !== "boolean" || !Number.isSafeInteger(page.totalCount) || page.totalCount < 0) {
+        throw new Error("MSRC returned incomplete report pagination information.");
       }
-      if (!d.vulnerabilityReports.pageInfo?.hasNextPage) break;
+      for (const raw of page.items) {
+        let item: ReportListEntry | null = normalizeListItem(raw);
+        if (!item && raw["status"] === "DRAFT" && isGuid(raw["id"])) {
+          item = { status: "DRAFT", reportNumber: null, id: raw["id"], title: String(raw["title"] ?? ""), createdOn: str(raw["createdOn"]), lastActivityOn: str(raw["lastActivityOn"]) };
+        }
+        if (!item) throw new Error("MSRC returned a report without a valid report number.");
+        const key = item.reportNumber ?? item.id;
+        if (seen.has(key)) throw new Error("The MSRC report list changed during sync. It will be checked again.");
+        seen.add(key);
+        out.push(item);
+      }
+      skip += page.items.length;
+      if (!page.pageInfo.hasNextPage && skip === page.totalCount) return out;
+      if (!page.pageInfo.hasNextPage || !page.items.length || skip >= page.totalCount) {
+        throw new Error("MSRC returned an incomplete report list. It will be checked again.");
+      }
     }
-    return out;
   },
 
   async getReportDetail(rn: VulnId) {

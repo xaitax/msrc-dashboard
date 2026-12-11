@@ -206,6 +206,17 @@ describe("drafts", () => {
     return w;
   };
 
+  it("stores an unnumbered draft under its edit GUID and excludes it from case totals", async () => {
+    const { api, calls } = fakeApi(world());
+    const listReports = api.listReports.bind(api);
+    const draft = { id: G3, reportNumber: null, title: "Untitled", createdOn: null, lastActivityOn: null };
+    api.listReports = async () => [...(await listReports()), { ...draft, status: "DRAFT" }];
+    await createSync(api, now, () => {}).runBaseline();
+    expect(await getMeta("drafts")).toEqual([draft]);
+    expect(await getAllCases()).toHaveLength(2);
+    expect(calls.filter((call) => call.startsWith("detail:"))).toEqual(["detail:VULN-1", "detail:VULN-2"]);
+  });
+
   it("never become cases: no detail fetch, no events, listed in meta.drafts", async () => {
     const { sync, calls, state } = await baselined(withDraft());
     expect((await getAllCases()).map((c) => c.reportNumber).sort()).toEqual(["VULN-1", "VULN-2"]);

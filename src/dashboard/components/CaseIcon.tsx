@@ -10,6 +10,8 @@ const paths = {
   file: "M8 13l6-6a2.2 2.2 0 1 1 3.1 3.1l-8 8a4 4 0 1 1-5.7-5.7l9-9",
   award: "M8 4h8v6a4 4 0 0 1-8 0V4ZM8 6H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8",
   points: "M5 19v-5m7 5V5m7 14v-9",
+  recognition: "M8 14a6 6 0 1 1 8 0l1 7-5-3-5 3z",
+  clock: "M12 7v5l3.5 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
   calendar: "M4 6h16v14H4zM8 4v4m8-4v4M4 11h16",
   flag: "M5 21V4h12l-2.5 4 2.5 4H5",
   report: "M6 3h8l4 4v14H6zM14 3v5h4m-9 4h6m-6 4h6",
