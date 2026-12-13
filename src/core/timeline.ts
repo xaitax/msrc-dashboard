@@ -4,6 +4,7 @@ import type { StatusPoint } from "./history";
 import { summarizeMsrcMessage } from "./msrcText";
 import { htmlToText } from "./text";
 import { changeTextParts } from "./changeText";
+import { attachmentLabel } from "./attachment";
 import type { CaseRecord, ChangeEvent, ThreadMessage } from "../shared/types";
 
 export interface TimelineItem {
@@ -32,7 +33,14 @@ export function buildTimeline(c: CaseRecord, msgs: ThreadMessage[], events: Chan
 
   for (const f of c.files) {
     // The API does not say who uploaded a file (createdBy is a service account).
-    items.push({ at: f.createdOn ?? c.list.createdOn ?? "", kind: "file", text: f.name, isNew: unseen.has(f.id), key: `f:${f.id}` });
+    items.push({
+      at: f.createdOn ?? c.list.createdOn ?? "",
+      kind: "file",
+      label: attachmentLabel(f.raw["uploadStatus"]),
+      text: f.name,
+      isNew: unseen.has(f.id),
+      key: `f:${f.id}`,
+    });
   }
 
   for (const m of msgs) {

@@ -113,7 +113,7 @@ export function CaseTimeline({ items, flagged, flagStatus, flagAction, onSetFlag
                   ) : (
                     <div class="tl__record">
                       <div class="tl__record-label">
-                        {item.kind === "file" && <span class="tl__record-kind">Attachment uploaded</span>}
+                        {item.kind === "file" && <span class="tl__record-kind">{item.label}</span>}
                         <p>{item.changeParts ? <ChangeParts parts={item.changeParts} /> : item.text}</p>
                       </div>
                       <div class="tl__record-meta">{newMark}{time}</div>

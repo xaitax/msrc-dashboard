@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { errorText, send, type Msg } from "../shared/protocol";
+import { errorText, send } from "../shared/protocol";
 import { isGuid, isVulnId } from "../shared/ids";
 import { boardColumns, caseViewCounts, inCaseView, type CaseSort, type CaseView } from "./board";
 import { hasTag, tagCounts, tagKey } from "../core/annotations";
 import { Board, Drafts, SinceStrip } from "./components/Board";
+import { focusClosedCases } from "./components/CaseRegister";
 import { CasePanel } from "./components/CasePanel";
 import { CaseIcon } from "./components/CaseIcon";
 import { ExportDialog } from "./components/ExportDialog";
@@ -17,7 +18,9 @@ import { PublicCveStrip } from "./components/PublicCves";
 import { Progress } from "./components/Progress";
 import { ReportEditor } from "./components/report/ReportEditor";
 import { unsavedNewTitle } from "./reportLocal";
-import { loadView, pinUnseen, type CaseRow, type ViewModel } from "./data";
+import { pinUnseen } from "./data";
+import { caseMatches } from "./caseSearch";
+import { useDashboardView } from "./useDashboardView";
 import { PORTAL_REPORTS } from "../shared/urls";
 import { loadInternals, loadSettings } from "./portalInfo";
 import { createReportApi } from "./reportApi";
@@ -52,36 +55,25 @@ function parseHash(): Route {
 }
 
 
-function searchHit(r: CaseRow, q: string): boolean {
-  if (!q) return true;
-  const hay = `${r.ticketNumber ?? ""} ${r.reportNumber} ${r.title} ${r.cves.join(" ")} ${r.status ?? ""} ${r.annotation.tags.join(" ")} ${r.annotation.note}`.toLocaleLowerCase();
-  return q
-    .toLocaleLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((t) => hay.includes(t));
-}
-
 export function App() {
   const appearance = useAppearance();
   const releaseUpdate = useReleaseUpdate();
-  const [view, setView] = useState<ViewModel | null>(null);
+  const { view, readFailed, reload } = useDashboardView();
   const [route, setRoute] = useState<Route>(parseHash());
   const [query, setQuery] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [caseSort, setCaseSort] = useState<CaseSort>("recent");
-  const [caseView, setCaseView] = useState<CaseView>("all");
+  const [caseView, setCaseView] = useState<CaseView | "drafts">("all");
   const [exporting, setExporting] = useState(false);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
   const [portalReadFeedback, setPortalReadFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const [clearingPortalRead, setClearingPortalRead] = useState(false);
   const reportApi = useMemo(() => createReportApi({ fetch: (u, i) => fetch(u, i), token: pageToken }), []);
-  const [, tick] = useState(0);
+  const [now, setNow] = useState(Date.now);
   const [editorKey, setEditorKey] = useState(() => `e${Date.now()}`);
   const adopted = useRef<string | null>(null); // draft id the open editor just created
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  const reload = useCallback(() => void loadView().then(setView), []);
   const go = useCallback((hash: string) => {
     location.hash = hash;
   }, []);
@@ -102,32 +94,25 @@ export function App() {
   }, [clearingPortalRead, reportApi]);
 
   const tags = useMemo(() => tagCounts(view?.rows.map((r) => r.annotation) ?? []), [view]);
-  const viewCounts = useMemo(() => caseViewCounts(view?.rows ?? [], Date.now()), [view]);
+  const viewCounts = useMemo(() => caseViewCounts(view?.rows ?? [], now), [view, now]);
   const rows = useMemo(() => {
-    const now = Date.now();
-    return view ? view.rows.filter((r) => searchHit(r, query.trim()) && (!tagFilter || hasTag(r.annotation.tags, tagFilter)) && inCaseView(r, caseView, now)) : [];
-  }, [view, query, tagFilter, caseView]);
+    if (!view || caseView === "drafts") return [];
+    return view.rows.filter((r) => inCaseView(r, caseView, now) && (!tagFilter || hasTag(r.annotation.tags, tagFilter)) && caseMatches(r, query));
+  }, [view, query, tagFilter, caseView, now]);
   const board = useMemo(() => boardColumns(rows, caseSort), [rows, caseSort]);
   useEffect(() => {
     if (view && tagFilter && !tags.some((t) => tagKey(t.tag) === tagFilter)) setTagFilter("");
   }, [view, tagFilter, tags]);
-  // Reading order for j/k: the board's order (stage, then recency).
+  // Keep j/k and the next/previous buttons in board order.
   const order = useMemo(() => {
     if (!view) return [] as string[];
-    const visibleBoard = currentCase && !rows.some((r) => r.reportNumber === currentCase) ? boardColumns(view.rows, caseSort) : board;
+    const outsideFilter = currentCase && !rows.some((r) => r.reportNumber === currentCase);
+    const visibleBoard = outsideFilter ? boardColumns(view.rows, caseSort) : board;
     return [...visibleBoard.columns.flatMap((c) => c.rows), ...visibleBoard.offBoard, ...visibleBoard.closed].map((r) => r.reportNumber);
   }, [view, rows, board, caseSort, currentCase]);
 
   useEffect(() => {
-    reload();
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const onMsg = (m: Msg) => {
-      if (m?.type !== "db:changed") return;
-      clearTimeout(t);
-      t = setTimeout(reload, 250);
-    };
-    chrome.runtime.onMessage.addListener(onMsg);
-    const clockTimer = setInterval(() => tick((n) => n + 1), 30_000);
+    const clockTimer = setInterval(() => setNow(Date.now()), 30_000);
     const onHash = () => {
       const r = parseHash();
       setRoute(r);
@@ -138,11 +123,10 @@ export function App() {
     };
     window.addEventListener("hashchange", onHash);
     return () => {
-      chrome.runtime.onMessage.removeListener(onMsg);
       clearInterval(clockTimer);
       window.removeEventListener("hashchange", onHash);
     };
-  }, [reload]);
+  }, []);
 
   // Opening a case marks its changes seen (locally only); the case page keeps
   // marking what was new at the moment it opened.
@@ -175,9 +159,24 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [route, currentCase, order, go, openCase]);
 
-  if (!view) return <div class="loading">Loading…</div>;
+  const readWarning = readFailed && (
+    <div class="banner banner--warn" role="alert">
+      <span>Couldn’t read the latest dashboard data from this browser.</span>
+      <button type="button" class="btn" onClick={reload}>Retry</button>
+    </div>
+  );
+  if (!view) return readWarning || <div class="loading">Loading…</div>;
 
   const st = view.state;
+  const filtered = !!(query.trim() || tagFilter || caseView !== "all");
+  const draftOnly = caseView === "drafts";
+  const localDraft = route.page === "cases" ? unsavedNewTitle() : null;
+  const draftCount = view.drafts.length + Number(localDraft !== null);
+  const draftTerms = query.trim().toLocaleLowerCase().split(/\s+/);
+  const matchesDraft = (text: string) => draftTerms.every((term) => text.toLocaleLowerCase().includes(term));
+  const drafts = view.drafts.filter((d) => matchesDraft(`${d.title || "Untitled draft"} ${d.reportNumber ?? ""}`));
+  const unsaved = localDraft !== null && matchesDraft(localDraft || "Untitled report") ? localDraft : null;
+  const shownDrafts = drafts.length + Number(unsaved !== null);
   const caseRow = currentCase ? (view.rows.find((r) => r.reportNumber === currentCase) ?? null) : null;
   const idx = currentCase ? order.indexOf(currentCase) : -1;
 
@@ -198,7 +197,9 @@ export function App() {
         query={query}
         onQuery={setQuery}
         searchRef={searchRef}
-        onSync={() => void send({ type: "sync:now", full: true })}
+        onSync={async () => {
+          if (st.auth !== "ok" || !(await send({ type: "sync:now", full: true }))) reload();
+        }}
         onExport={() => setExporting(true)}
         onNew={() => go("new")}
       />
@@ -206,9 +207,22 @@ export function App() {
       <ReleaseNotice update={releaseUpdate} />
       <Announcements load={portalSettings} />
 
-      {st.auth === "signed_out" && (
+      {readWarning}
+      {st.auth === "unavailable" ? (
         <div class="banner banner--warn" role="status">
-          <span>You're signed out of MSRC. Sign in on the portal and the dashboard picks the session up by itself.</span>
+          <span>Dashboard status unavailable. The background worker didn’t respond. If this continues, reload this tab.</span>
+          <button type="button" class="btn" onClick={reload}>Retry</button>
+        </div>
+      ) : st.missingSites?.length ? (
+        <div class="banner banner--warn" role="status">
+          <span>Site access is blocked for {st.missingSites.join(", ")}. Allow access in the extension settings, then reload the portal tab.</span>
+          <button type="button" class="btn" onClick={reload}>Check again</button>
+        </div>
+      ) : st.auth === "signed_out" && (
+        <div class="banner banner--warn" role="status">
+          <span>{st.lastError?.startsWith("signed out: token endpoint")
+            ? "MSRC couldn’t renew your sign-in. Sign in again on the portal."
+            : "No MSRC sign-in detected. If you’re already signed in, reload the reports page in this browser profile."}</span>
           <a class="btn btn--primary" href={PORTAL_REPORTS} target="_blank" rel="noopener">
             Sign in on the portal
           </a>
@@ -241,10 +255,14 @@ export function App() {
         />
       ) : route.page === "profile" ? (
         <ProfilePage appearance={appearance} update={releaseUpdate} />
-      ) : view.rows.length === 0 ? (
+      ) : route.page === "internals" ? (
+        <InternalsPage loadSettings={portalSettings} loadInternals={portalInternals} />
+      ) : view.rows.length === 0 && !st.baselineDone ? (
         <main class="first-run">
-          {st.auth === "signed_out" ? (
-            <p>Sign in to the MSRC portal once, and your submissions load here.</p>
+          {st.auth !== "ok" || st.missingSites?.length ? (
+            <p>No submissions have been synced yet.</p>
+          ) : st.lastError && !st.syncing ? (
+            <p>Couldn’t load your submissions. Use Sync now to try again.</p>
           ) : (
             <>
               <p>Loading your submissions for the first time.</p>
@@ -258,40 +276,59 @@ export function App() {
             <div class="boardbar__heading">
               <h1>Cases</h1>
               <span class="boardbar__count" aria-live="polite">
-                {query || tagFilter || caseView !== "all" ? `${rows.length} of ${view.rows.length} cases` : `${rows.length} total`}
+                {draftOnly ? `${shownDrafts} of ${draftCount} drafts` : filtered ? `${rows.length} of ${view.rows.length} cases` : `${rows.length} total`}
               </span>
             </div>
             <div class="boardbar__controls">
               {rows.some((r) => r.closed) && (
-                <button type="button" class="btn boardbar__closed" onClick={() => document.getElementById("closed-cases-title")?.focus()}>
+                <button type="button" class="btn boardbar__closed" onClick={focusClosedCases}>
                   Closed cases <CaseIcon name="down" />
                 </button>
               )}
               <label class="sr-only" for="case-view">Show cases</label>
-              <select id="case-view" class="input" title="Show cases" value={caseView} onChange={(e) => setCaseView((e.target as HTMLSelectElement).value as CaseView)}>
+              <select id="case-view" class="input" title="Show cases" value={caseView} onChange={(e) => {
+                const next = e.currentTarget.value as typeof caseView;
+                if (next === "drafts") setTagFilter("");
+                setCaseView(next);
+              }}>
                 <option value="all">All cases</option>
                 <option value="attention">Needs attention ({viewCounts.attention})</option>
                 <option value="recent">Updated in 7 days ({viewCounts.recent})</option>
                 <option value="active">Active ({viewCounts.active})</option>
+                <optgroup label="Messages">
+                  <option value="unread">Portal unread ({viewCounts.unread})</option>
+                  <option value="flagged">Flagged ({viewCounts.flagged})</option>
+                </optgroup>
+                <optgroup label="Report stage">
+                  <option value="drafts">Drafts ({draftCount})</option>
+                  <option value="pending">Pending ({viewCounts.pending})</option>
+                  <option value="reviewing">Reviewing ({viewCounts.reviewing})</option>
+                  <option value="developing">Developing ({viewCounts.developing})</option>
+                  <option value="closed">Closed ({viewCounts.closed})</option>
+                </optgroup>
               </select>
               <label class="sr-only" for="case-tag-filter">Filter cases by tag</label>
-              <select id="case-tag-filter" class="input" title="Filter cases by tag" value={tagFilter} onChange={(e) => setTagFilter((e.target as HTMLSelectElement).value)}>
+              <select id="case-tag-filter" class="input" title="Filter cases by tag" disabled={draftOnly} value={tagFilter} onChange={(e) => setTagFilter((e.target as HTMLSelectElement).value)}>
                 <option value="">All tags</option>
                 {tags.map(({ tag, count }) => <option key={tagKey(tag)} value={tagKey(tag)}>{tag} ({count})</option>)}
               </select>
               <label class="sr-only" for="case-sort">Sort cases</label>
-              <select id="case-sort" class="input" title="Sort cases" value={caseSort} onChange={(e) => setCaseSort((e.target as HTMLSelectElement).value as CaseSort)}>
+              <select id="case-sort" class="input" title="Sort cases" disabled={draftOnly} value={caseSort} onChange={(e) => setCaseSort((e.target as HTMLSelectElement).value as CaseSort)}>
                 <option value="recent">Latest activity</option>
+                <option value="modified">Last modified in portal</option>
+                <option value="created">Newest submission</option>
+                <option value="points">Most points</option>
                 <option value="tag">Tag A–Z</option>
                 <option value="title">Title A–Z</option>
               </select>
               {(tagFilter || query || caseView !== "all") && <button class="link" onClick={() => { setTagFilter(""); setQuery(""); setCaseView("all"); }}>Clear</button>}
             </div>
           </header>
-          <SinceStrip events={view.events} rows={view.rows} stageCount={board.columns.length} onMarkSeen={() => void send({ type: "seen:mark" })} />
-          {!query && !tagFilter && <PublicCveStrip unlinked={view.publicUnlinked} dismissed={view.publicDismissed} rows={view.rows} onOpen={openCase} />}
-          {!query && !tagFilter && <Drafts drafts={view.drafts} unsavedNew={unsavedNewTitle()} onOpenDraft={(id) => go(`draft=${id}`)} onNew={() => go("new")} />}
-          <Board board={board} onOpen={openCase} searching={!!(query || tagFilter || caseView !== "all")} />
+          {!filtered && <SinceStrip events={view.events} rows={view.rows} stageCount={board.columns.length} onMarkSeen={() => void send({ type: "seen:mark" })} />}
+          {!filtered && <PublicCveStrip unlinked={view.publicUnlinked} dismissed={view.publicDismissed} rows={view.rows} onOpen={openCase} />}
+          {(draftOnly || (caseView === "all" && !tagFilter)) && <Drafts drafts={drafts} unsavedNew={unsaved} onOpenDraft={(id) => go(`draft=${id}`)} onNew={() => go("new")} />}
+          {draftOnly && !shownDrafts && <p class="empty">No matching drafts.</p>}
+          {!draftOnly && <Board board={board} onOpen={openCase} searching={filtered} />}
         </main>
       ) : route.page === "case" ? (
         caseRow ? (
@@ -322,9 +359,7 @@ export function App() {
         <ActivityPage view={view} onMarkSeen={() => void send({ type: "seen:mark" })} onClearPortal={() => void clearPortalNotifications()} clearingPortalRead={clearingPortalRead} />
       ) : route.page === "recognition" ? (
         <RecognitionPage view={view} lists={route.lists} />
-      ) : (
-        <InternalsPage loadSettings={portalSettings} loadInternals={portalInternals} />
-      )}
+      ) : null}
 
       {exporting && <ExportDialog view={view} onClose={() => setExporting(false)} />}
     </div>

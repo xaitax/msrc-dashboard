@@ -214,7 +214,7 @@ describe("portal internals", () => {
   const SETTINGS: PortalSettings = {
     alert: null,
     banners: [],
-    classifier: { model: "model-x", reasoningEffort: "low", confidenceThreshold: 0.65, endpoints: ["https://one.example.com/"], categories: [{ name: "[VRR NCR] Piracy (Close)", enabled: true, closes: true }] },
+    classifier: { deployment: "deployment-x", reasoningEffort: "low", confidenceThreshold: 0.675, endpoints: ["https://one.example.com/"], categories: [{ name: "[VRR NCR] Piracy (Close)", enabled: true }] },
     flags: [{ key: "QualityGates", value: "true" }, { key: "QualityGates_Roles", value: "2 entries" }],
     serverFlags: [{ id: "RP_AutoQualityGateOnSubmit", enabled: true }],
     exploited: ["CVE-2026-1111"],
@@ -225,18 +225,22 @@ describe("portal internals", () => {
       { apiRoot: "https://dev.example.net", clientId: "c-dev", signInPolicy: "B2C_1A_DEV", insightsKey: "k", supportEmail: null },
     ],
     apiHosts: ["api.msrc.microsoft.com", "api-corp.example.com"],
-    flagInfo: { QualityGates: { label: "Quality Gates - Master", description: "Master switch." } },
+    flagInfo: {
+      QualityGates: { label: "Quality Gates - Master", description: "Master switch." },
+      SiteBanners: { label: "Site banners", description: "Show announcements." },
+    },
   };
 
-  it("shows the AI pre-screening setup, environments and flags", async () => {
+  it("shows the published values without inferring model identity or report outcomes", async () => {
     render(<InternalsPage loadSettings={async () => SETTINGS} loadInternals={async () => INTERNALS} />, host);
     await settle();
     const t = host.textContent!;
-    expect(t).toContain("model-x");
-    expect(t).toContain("65%");
+    expect(t).toContain("Deployment name");
+    expect(t).toContain("deployment-x");
+    expect(t).toContain("67.5%");
     expect(t).toContain("[VRR NCR] Piracy (Close)");
-    expect(t).toContain("Closes the report");
-    expect(t).toContain("This portal");
+    expect(t).not.toContain("Closes the report");
+    expect(t).toContain("Dashboard API");
     expect(t).toContain("https://dev.example.net");
     expect(t).toContain("api-corp.example.com");
     expect(t).toContain("Quality Gates - Master");
@@ -245,10 +249,40 @@ describe("portal internals", () => {
     expect(host.querySelector('a[href="https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-1111"]')).toBeTruthy();
   });
 
+  it("keeps script-only flags distinct from disabled, empty and settings-only flags", async () => {
+    const flags = [{ key: "QualityGates", value: "false" }, { key: "SettingsOnly", value: "" }];
+    render(<InternalsPage loadSettings={async () => ({ ...SETTINGS, flags })} loadInternals={async () => INTERNALS} />, host);
+    await settle();
+    const rows = [...host.querySelectorAll(".int__table--flags tbody tr")];
+    expect(rows.map((r) => r.querySelector("code")?.textContent)).toEqual(["QualityGates", "SettingsOnly", "SiteBanners"]);
+    expect(rows.map((r) => r.querySelector(".int__value")?.textContent)).toEqual(["false", "Empty", "Not published"]);
+    expect(rows[2]?.textContent).toContain("Show announcements.");
+  });
+
+  it("keeps descriptions when settings fail and never presents missing requests as unpublished values", async () => {
+    let failed = false;
+    const load = async () => {
+      if (failed) throw new Error("Settings unavailable");
+      return SETTINGS;
+    };
+    render(<InternalsPage loadSettings={load} loadInternals={async () => INTERNALS} />, host);
+    await settle();
+    expect(host.textContent).toContain("Not published");
+    failed = true;
+    await click(button(/^Reload$/));
+    expect(host.textContent).toContain("Settings unavailable");
+    expect(host.textContent).toContain("Show announcements.");
+    expect(host.textContent).not.toContain("deployment-x");
+    expect(host.textContent).not.toContain("Not published");
+    expect(host.querySelector(".int__value")).toBeNull();
+  });
+
   it("shows the settings even when the scripts can't be read", async () => {
     render(<InternalsPage loadSettings={async () => SETTINGS} loadInternals={() => Promise.reject(new Error("portal script: HTTP 404"))} />, host);
     await settle();
-    expect(host.textContent).toContain("model-x");
+    expect(host.textContent).toContain("deployment-x");
+    expect(host.textContent).toContain("2 entries");
+    expect(host.querySelector(".int__description")).toBeNull();
     expect(host.textContent).toContain("portal script: HTTP 404");
   });
 });

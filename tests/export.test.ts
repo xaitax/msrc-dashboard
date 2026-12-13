@@ -26,6 +26,19 @@ describe("buildExport", () => {
     expect(doc.cases.map((c) => c.ids.ticketNumber)).toEqual(["100120", "100140", null]);
   });
 
+  it("matches the current award and points summary without modifying the original detail", () => {
+    const previous = { status: "AWARD_PENDING_REVIEWED", amount: 4000, program: "Example" };
+    const record = caseRec("VULN-42", { bounty: previous, casePoint: 10, targetList: [], unreadMessageCount: 1 }, {
+      list: { bountyStatus: "AWARDED_REVIEWED", unreadMessageCount: 0, raw: { casePoint: 0, targetList: [{ product: "Example" }] } },
+    });
+    const exported = buildExport({ cases: [record], messages: [], events: [] }, opts).cases[0]!;
+    expect(exported.ids.casePoint).toBe(0);
+    expect(exported.summary.bounty).toMatchObject({ status: "AWARDED_REVIEWED", amount: null });
+    expect(exported.summary.unreadInPortal).toBe(0);
+    expect(exported.summary.products).toEqual([{ product: "Example" }]);
+    expect(exported.raw.detail).toMatchObject({ bounty: previous, casePoint: 10 });
+  });
+
   it("limits the selected scope to the chosen cases", () => {
     const sel = buildExport(input, { ...opts, scope: "selected", selected: ["VULN-2"] });
     expect(sel.scope).toBe("selected");

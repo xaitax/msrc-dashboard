@@ -21,8 +21,15 @@ when a case changes. You can open the original portal from any case.
 [Light](screenshots/board.webp) · [Dark](screenshots/board-dark.webp)
 
 The board shows what changed most recently, which cases need a reply, and how long each has been
-open. Filter by tag, sort by last activity, or press `/` to search case titles, notes and tags.
-Switch the view to the cases that need your reply, changed in the last 7 days, or are still open.
+open. Press `/` to search titles, IDs, products, dates, status, impact, bounty status, points,
+CVEs, notes and tags. Filter by stage, draft, tag, recent updates or messages needing attention.
+The message icon shows the portal unread count. A red flag means the report contains a flagged
+message. The blue dot tracks unseen dashboard activity separately.
+
+The board groups open cases by stage. Each card shows the day count, MSRC activity and latest
+update. The **Closed cases** table below the board shows the outcome, CVEs and latest activity.
+Collapse it to focus on open reports or use **Closed cases** at the top to jump back to it.
+
 The screenshots throughout this tour use fictional sample data.
 
 ## Dashboard tour
@@ -99,6 +106,20 @@ public lists omit researcher IDs.
 
 [Light](screenshots/recognition.webp) · [Dark](screenshots/recognition-dark.webp)
 
+### Profile
+
+Review your public name, report acknowledgement, payout provider and notification settings.
+Use **Edit in MSRC** to make changes. Email and location stay hidden until you choose **Show**.
+Choose System, Light or Dark for this browser under **Appearance**. **Portal internals** shows
+the public settings and feature flags Microsoft publishes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/profile-dark.webp">
+  <img src="screenshots/profile.webp" alt="Profile with public recognition, account details and three theme previews.">
+</picture>
+
+[Light](screenshots/profile.webp) · [Dark](screenshots/profile-dark.webp)
+
 ### Other tools
 
 - **Public CVEs.** The dashboard checks Microsoft’s Security Update Guide for acknowledgements and
@@ -106,25 +127,26 @@ public lists omit researcher IDs.
   and scores where available.
 - **Exports.** Download all cases or a selection as JSON, with report text, messages, status history,
   attachment names and a field guide for analysis.
-- **Profile.** See whether MSRC has verified your account. Follow the system theme or choose Light
-  or Dark under **Appearance**. **Portal
-  internals** shows the portal’s published feature flags, environments and AI pre-screening settings.
 - **Sync and announcements.** The extension checks for changes every two minutes and runs a full
   refresh every six hours. Portal announcements appear at the top of the dashboard.
 
 ## Install
 
-You need a Chromium browser, version 120 or later (Brave, Chrome, Edge).
+### Chrome, Edge and Brave
 
-If you have a `dist/` folder (a prebuilt copy), skip to step 3. Otherwise build it, which needs
-Node.js 22.12 or later:
+Use a Chromium browser version 120 or later. Choose how to get the extension folder.
 
-1. `npm ci`
-2. `npm run build` (writes `dist/`)
-3. Open `brave://extensions` (or `chrome://extensions`), turn on **Developer mode**, click
-   **Load unpacked** and pick the `dist/` folder.
-4. Sign in on the [portal](https://msrc.microsoft.com/report/vulnerability) once, in a normal tab.
-5. Click the extension's toolbar icon to open the dashboard. The first load reads all your cases
+- **Download a release.** Get `msrc-dashboard-<version>.zip` from
+  [GitHub Releases](https://github.com/xaitax/msrc-dashboard/releases). Extract it somewhere
+  permanent. The `msrc-dashboard-<version>/` folder contains `manifest.json` and is ready to load.
+- **Build from source.** With Node.js 22.12 or later, run `npm ci` and then `npm run build`
+  from the project root. The extension folder is `dist/`.
+
+1. Open `chrome://extensions`, `edge://extensions` or `brave://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and select the folder that directly contains `manifest.json`.
+3. Sign in on the [portal](https://msrc.microsoft.com/report/vulnerability) once, in a normal tab
+   in the same browser profile.
+4. Click the extension's toolbar icon to open the dashboard. The first load reads all your cases
    and messages and takes about a minute.
 
 Keep Developer mode on. With it off, Brave and Chrome may disable unpacked extensions on restart.
@@ -141,13 +163,13 @@ removed when Firefox restarts.
 
 While you use the dashboard, it checks the latest stable GitHub release daily. When a newer
 version is available, a notice links to its release notes and download. Dismissing the notice
-hides it for that version. You can also choose **Check for updates** under **Profile → About
-MSRC Dashboard**.
+hides it for that version. You can also choose **Check for updates** under **Profile → MSRC Dashboard**.
 
-To install an update, download the `msrc-dashboard-<version>.zip` asset from
-[GitHub Releases](https://github.com/xaitax/msrc-dashboard/releases). Extract it and copy the
-contents of the folder containing `manifest.json` into the extension folder you already loaded.
-Then click **Reload** on the extension's card in `brave://extensions` or `chrome://extensions`.
+To update a Chromium release, extract the new `msrc-dashboard-<version>.zip` and copy the
+**contents** of `msrc-dashboard-<version>/` into the folder you originally loaded, replacing
+the existing files. For a local build, update the source and rebuild `dist/` in the same place.
+Then click **Reload** on the extension's card in `chrome://extensions`, `edge://extensions`
+or `brave://extensions`.
 Using the same folder keeps your local cases, notes, and settings. See the
 [changelog](CHANGELOG.md) for the changes in each version.
 

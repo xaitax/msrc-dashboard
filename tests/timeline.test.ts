@@ -23,6 +23,15 @@ const events = [
 describe("buildTimeline", () => {
   const t = buildTimeline(c, msgs, events);
 
+  it("keeps the file name and distinguishes confirmed, pending and failed uploads", () => {
+    const files = ["completed", "inProgress", "failed", "unknown", undefined].map((uploadStatus, i) => ({
+      ...file(String(i), `file-${i}.txt`), raw: { uploadStatus },
+    }));
+    const items = buildTimeline({ ...c, files }, [], []).filter((item) => item.kind === "file");
+    expect(items.map((item) => item.label)).toEqual(["Attachment uploaded", "Upload in progress", "Upload failed", "Attachment", "Attachment"]);
+    expect(items.map((item) => item.text)).toEqual(files.map((f) => f.name));
+  });
+
   it("carries a message's topics in the portal's words", () => {
     const withTopics = buildTimeline(c, [msg({ id: "m9", reportNumber: "VULN-1", createdOn: "2026-09-03T10:00:00Z", senderName: "MSRC", body: "Hello", raw: { topicList: ["EmailCommunication"] } })], []);
     expect(withTopics.find((i) => i.key === "m:m9")!.topics).toEqual(["Email communication"]);

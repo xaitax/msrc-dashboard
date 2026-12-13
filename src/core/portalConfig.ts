@@ -22,13 +22,11 @@ export interface SiteBanner {
 
 export interface ClassifierCategory {
   name: string;
-  enabled: boolean;
-  /** MSRC's naming: "(Close)" categories close the report as not an MSRC case. */
-  closes: boolean;
+  enabled: boolean | null;
 }
 
 export interface Classifier {
-  model: string | null;
+  deployment: string | null;
   reasoningEffort: string | null;
   confidenceThreshold: number | null;
   endpoints: string[];
@@ -41,8 +39,8 @@ export interface PortalSettings {
   classifier: Classifier | null;
   /** The portal's front-end flags (frontend:RP_*), name without the prefix. */
   flags: { key: string; value: string }[];
-  /** Back-end feature switches (feature_management). */
-  serverFlags: { id: string; enabled: boolean }[];
+  /** Published feature_management values. Actual rollout can vary. */
+  serverFlags: { id: string; enabled: boolean | null }[];
   exploited: string[];
 }
 
@@ -56,10 +54,15 @@ export interface Environment {
 
 const MAX_BANNERS = 3; // the portal shows three at once
 const FLAG_PREFIX = "frontend:RP_";
-const LIST_FLAG = /_(Roles|AllowlistIDs|BlacklistIDs)$/;
+const LIST_FLAG = /_(Roles|AllowlistIDs|BlacklistIDs)$/i;
 const TEXT_FLAG = /^SystemAlert_(Content|LinkText|LinkUrl)$/;
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+function toggle(v: unknown): boolean | null {
+  if (typeof v === "boolean") return v;
+  const value = str(v).toLowerCase();
+  return value === "true" ? true : value === "false" ? false : null;
+}
 const level = (v: unknown): AlertLevel => (v === "warning" || v === "error" ? v : "info");
 const https = (v: string): string | null => (/^https:\/\/[^\s]+$/i.test(v) ? v : null);
 
@@ -80,7 +83,7 @@ function time(v: unknown): number | undefined | null {
 
 function readAlert(s: Record<string, unknown>): SystemAlert | null {
   const content = str(s["frontend:RP_SystemAlert_Content"]);
-  if (str(s["frontend:RP_SystemAlert_Show"]).toLowerCase() !== "true" || !content) return null;
+  if (toggle(s["frontend:RP_SystemAlert_Show"]) !== true || !content) return null;
   const linkUrl = https(str(s["frontend:RP_SystemAlert_LinkUrl"]));
   const linkText = str(s["frontend:RP_SystemAlert_LinkText"]) || null;
   return { level: level(s["frontend:RP_SystemAlert_Level"]), content, linkText, linkUrl };
@@ -113,16 +116,14 @@ function readClassifier(s: Record<string, unknown>): Classifier | null {
     .filter(Boolean);
   const categories = keys
     .filter((k) => k.startsWith("AzureOpenAI:CategoryToggles:"))
-    .map((k) => {
-      const name = k.slice("AzureOpenAI:CategoryToggles:".length);
-      return { name, enabled: s[k] === true || s[k] === "true", closes: /\(Close\)\s*$/.test(name) };
-    })
-    .sort((a, b) => Number(b.closes) - Number(a.closes) || a.name.localeCompare(b.name, "en"));
-  const threshold = Number(s["AzureOpenAI:ConfidenceThreshold"]);
+    .map((k) => ({ name: k.slice("AzureOpenAI:CategoryToggles:".length), enabled: toggle(s[k]) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const rawThreshold = s["AzureOpenAI:ConfidenceThreshold"];
+  const threshold = typeof rawThreshold === "number" ? rawThreshold : Number(str(rawThreshold) || NaN);
   return {
-    model: str(s["AzureOpenAI:DeploymentName"]) || null,
+    deployment: str(s["AzureOpenAI:DeploymentName"]) || null,
     reasoningEffort: str(s["AzureOpenAI:ReasoningEffort"]) || null,
-    confidenceThreshold: Number.isFinite(threshold) && s["AzureOpenAI:ConfidenceThreshold"] !== "" ? threshold : null,
+    confidenceThreshold: threshold >= 0 && threshold <= 1 ? threshold : null,
     endpoints,
     categories,
   };
@@ -130,9 +131,10 @@ function readClassifier(s: Record<string, unknown>): Classifier | null {
 
 /** Lists (role claims, allow/deny lists) are counted, never shown. */
 function flagValue(key: string, v: unknown): string {
-  const s = typeof v === "string" ? v.trim() : JSON.stringify(v);
+  const s = typeof v === "string" ? v.trim() : v == null ? "" : JSON.stringify(v);
   if (LIST_FLAG.test(key)) {
-    const n = s.split(",").filter((x) => x.trim()).length;
+    const entries = json(v);
+    const n = (Array.isArray(entries) ? entries : s.split(",")).filter((x) => str(x)).length;
     return n ? `${n} ${n === 1 ? "entry" : "entries"}` : "none";
   }
   if (key === "SiteBanners") {
@@ -155,7 +157,7 @@ export function parseAppSettings(raw: unknown, now = new Date()): PortalSettings
   const fm = json(s["feature_management"]) as { feature_flags?: { id?: unknown; enabled?: unknown }[] } | null;
   const serverFlags = (Array.isArray(fm?.feature_flags) ? fm.feature_flags : [])
     .filter((f) => typeof f?.id === "string" && f.id)
-    .map((f) => ({ id: f.id as string, enabled: f.enabled === true }))
+    .map((f) => ({ id: f.id as string, enabled: toggle(f.enabled) }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const exploited = json(s["frontend:SUG_ActivelyExploitedCves"]);
   return {

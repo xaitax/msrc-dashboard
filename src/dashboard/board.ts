@@ -33,27 +33,50 @@ export interface Column {
   rows: CaseRow[];
 }
 
-/** The portal's summary tiles, as views of the board. */
-export type CaseView = "all" | "attention" | "recent" | "active";
+export type CaseView = "all" | "attention" | "recent" | "active" | "unread" | "flagged" | "pending" | "reviewing" | "developing" | "closed";
 export const RECENT_DAYS = 7;
+
+/** Portal message indicators are independent of the dashboard's local seen state. */
+export function portalUnread(r: CaseRow): number {
+  const count = r.record.list.unreadMessageCount ?? r.record.detail?.unreadMessageCount;
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
+export function portalFlagged(r: CaseRow): boolean {
+  return (r.record.list.raw.isFlagged ?? r.record.detail?.isFlagged) === true;
+}
 
 /** The portal's rules: "Needs attention" = MSRC asked for information;
  *  "Recently updated" = portal activity in the last 7 days; "Active" = open. */
 export function inCaseView(r: CaseRow, view: CaseView, now: number): boolean {
   if (view === "attention") return r.actionNeeded;
-  if (view === "recent") return Date.parse(r.record.list.lastActivityOn ?? r.lastChangeAt ?? "") >= now - RECENT_DAYS * 86_400_000;
-  if (view === "active") return !r.closed;
+  if (view === "recent") return Date.parse(r.record.list.lastActivityOn ?? "") >= now - RECENT_DAYS * 86_400_000;
+  if (view === "active") return !r.closed && r.status !== "DRAFT";
+  if (view === "unread") return portalUnread(r) > 0;
+  if (view === "flagged") return portalFlagged(r);
+  if (view === "pending") return r.stage.index === 0 || r.status === "UNKNOWN";
+  if (view === "reviewing") return r.stage.index === 1;
+  if (view === "developing") return r.stage.index === 2 || r.stage.index === 3;
+  if (view === "closed") return r.closed;
   return true;
 }
 
 export function caseViewCounts(rows: CaseRow[], now: number): Record<Exclude<CaseView, "all">, number> {
   const n = (view: CaseView) => rows.filter((r) => inCaseView(r, view, now)).length;
-  return { attention: n("attention"), recent: n("recent"), active: n("active") };
+  return {
+    attention: n("attention"), recent: n("recent"), active: n("active"), unread: n("unread"), flagged: n("flagged"),
+    pending: n("pending"), reviewing: n("reviewing"), developing: n("developing"), closed: n("closed"),
+  };
 }
 
-export type CaseSort = "recent" | "tag" | "title";
+export type CaseSort = "recent" | "tag" | "title" | "modified" | "created" | "points";
 
 export function compareCases(a: CaseRow, b: CaseRow, sort: CaseSort): number {
+  if (sort === "points") return (b.points ?? -1) - (a.points ?? -1) || byRecency(a, b);
+  if (sort === "modified" || sort === "created") {
+    const field = sort === "modified" ? "lastActivityOn" : "createdOn";
+    return (Date.parse(b.record.list[field] ?? "") || 0) - (Date.parse(a.record.list[field] ?? "") || 0) || byRecency(a, b);
+  }
   if (sort === "title") return compareTagNames(a.title, b.title) || byRecency(a, b);
   if (sort === "tag") {
     const firstA = sortedTags(a.annotation.tags)[0];

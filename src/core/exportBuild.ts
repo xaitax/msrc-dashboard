@@ -2,9 +2,10 @@
 // dashboard feeds it what is in IndexedDB and downloads the result as JSON.
 // Never receives auth material, so it cannot leak tokens.
 import type { CaseRecord, ChangeEvent, ThreadMessage, VulnId } from "../shared/types";
+import { caseBounty, pointsOf } from "./awards";
 import { extractCves, type CveRef } from "./cve";
 import { publicCveUrl, type PublicCve } from "./publicCves";
-import { caseStatus, caseTitle, humanizeEnum, isAutomatic, MSRC_SENDER } from "./derive";
+import { caseStatus, caseStatusReason, caseTitle, humanizeEnum, isAutomatic, MSRC_SENDER } from "./derive";
 import { summarizeMsrcMessage } from "./msrcText";
 import { htmlToText } from "./text";
 import type { StatusHistory } from "./history";
@@ -134,24 +135,24 @@ export function buildExport(
     const evs = input.events.filter((e) => e.reportNumber === c.reportNumber).sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
     const status = caseStatus(c);
     return {
-      ids: { reportNumber: c.reportNumber, ticketNumber: c.list.ticketNumber, externalId: c.list.externalId, id: c.list.id, casePoint: d["casePoint"] ?? c.list.raw["casePoint"] ?? null },
+      ids: { reportNumber: c.reportNumber, ticketNumber: c.list.ticketNumber, externalId: c.list.externalId, id: c.list.id, casePoint: pointsOf(c) },
       summary: {
         title: caseTitle(c),
         status,
         statusLabel: humanizeEnum(status),
-        statusReason: (d["statusReason"] as string | null | undefined) ?? c.list.statusReason,
+        statusReason: caseStatusReason(c),
         severity: d["severity"] ?? c.list.severity,
         securityImpact: d["securityImpact"] ?? c.list.securityImpact,
-        bounty: d["bounty"] ?? c.list.raw["bounty"] ?? null,
+        bounty: caseBounty(c),
         cvssVectorString: d["cvssVectorString"] ?? null,
         cweList: d["cweList"] ?? null,
-        products: d["targetList"] ?? c.list.raw["targetList"] ?? null,
+        products: Array.isArray(d["targetList"]) && d["targetList"].length ? d["targetList"] : c.list.raw["targetList"] ?? d["targetList"] ?? null,
         disclosureEvents: d["disclosureEventList"] ?? null,
         createdOn: c.list.createdOn,
         lastActivityOn: c.list.lastActivityOn,
         cves: cves[c.reportNumber] ?? [],
         publicCves: (input.publicCves?.[c.reportNumber] ?? []).map(({ item, by }) => ({ ...item, linkedBy: by === "you" ? ("researcher" as const) : ("msrc" as const), url: publicCveUrl(item.cve) })),
-        unreadInPortal: c.list.unreadMessageCount,
+        unreadInPortal: c.list.unreadMessageCount ?? (typeof d["unreadMessageCount"] === "number" ? d["unreadMessageCount"] : null),
       },
       originalReport: Object.fromEntries(REPORT_TEXT_FIELDS.map((k) => [k, d[k] ?? null])),
       timeline: buildTimeline(c, msgs, evs, input.history?.[c.reportNumber] ?? []).map((i) => ({ at: i.at, kind: i.kind, ...(i.from ? { from: i.from } : {}), ...(i.label ? { milestone: i.label } : {}), text: i.text })),

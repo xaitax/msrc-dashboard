@@ -19,6 +19,8 @@ type Loaded<T> = { ok: true; v: T } | { ok: false; error: string } | null;
 
 const settle = <T,>(p: Promise<T>): Promise<Loaded<T>> => p.then((v) => ({ ok: true as const, v })).catch((e) => ({ ok: false as const, error: errorText(e) }));
 
+const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 6 });
+
 export function InternalsPage({ loadSettings, loadInternals }: Props) {
   const [settings, setSettings] = useState<Loaded<PortalSettings>>(null);
   const [internals, setInternals] = useState<Loaded<PortalInternals>>(null);
@@ -26,6 +28,8 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
 
   const load = useCallback(() => {
     setBusy(true);
+    setSettings(null);
+    setInternals(null);
     void Promise.all([settle(loadSettings()).then(setSettings), settle(loadInternals()).then(setInternals)]).finally(() => setBusy(false));
   }, [loadSettings, loadInternals]);
   useEffect(load, [load]);
@@ -33,37 +37,42 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
   const s = settings?.ok ? settings.v : null;
   const x = internals?.ok ? internals.v : null;
   const c = s?.classifier;
+  // A flag may be described by the current build without a published value.
+  const values = new Map(s?.flags.map(({ key, value }) => [key, value]));
+  const described = Object.keys(x?.flagInfo ?? {});
+  const flagKeys = [...new Set([...values.keys(), ...described])].sort();
 
   return (
     <main class="page page--narrow internals">
       <header class="page__head">
         <h1 class="page__title">Portal internals</h1>
         <p class="page__lead">
-          What the MSRC portal publishes about itself to every visitor: its public settings file and the scripts it runs. Read from msrc.microsoft.com without your session; nothing here is about your account.
+          The dashboard reads public settings and scripts from msrc.microsoft.com without using your sign-in.
+          These values can differ from what applies to your account.
         </p>
         <button type="button" class="btn" onClick={load} disabled={busy}>
           {busy ? "Loading…" : "Reload"}
         </button>
       </header>
 
-      {settings && !settings.ok && <p class="is-err">Settings: {settings.error}</p>}
+      {settings && !settings.ok && <p class="is-err">Couldn’t load settings. {settings.error}</p>}
 
       {c && (
         <section class="int">
-          <h2>AI pre-screening</h2>
-          <p class="int__lead">The model MSRC uses to judge whether a submission is an MSRC case at all, and the categories it sorts reports into.</p>
+          <h2>AI classification settings</h2>
+          <p class="int__lead">MSRC includes “Close” in some category names. The settings alone don’t establish when a report is closed.</p>
           <dl class="int__facts">
             <div>
-              <dt>Model</dt>
-              <dd>{c.model ?? "—"}</dd>
+              <dt>Deployment name</dt>
+              <dd>{c.deployment ?? "—"}</dd>
             </div>
             <div>
               <dt>Reasoning effort</dt>
               <dd>{c.reasoningEffort ?? "—"}</dd>
             </div>
             <div>
-              <dt>Confidence needed</dt>
-              <dd>{c.confidenceThreshold !== null ? `${Math.round(c.confidenceThreshold * 100)}%` : "—"}</dd>
+              <dt>Confidence threshold</dt>
+              <dd>{c.confidenceThreshold !== null ? percent.format(c.confidenceThreshold) : "—"}</dd>
             </div>
             <div>
               <dt>Endpoints</dt>
@@ -82,16 +91,14 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
             <thead>
               <tr>
                 <th>Category</th>
-                <th>Effect, by its name</th>
                 <th>Enabled</th>
               </tr>
             </thead>
             <tbody>
               {c.categories.map((k) => (
-                <tr key={k.name} class={k.enabled ? "" : "is-off"}>
+                <tr key={k.name} class={k.enabled === false ? "is-off" : ""}>
                   <td>{k.name}</td>
-                  <td>{k.closes ? "Closes the report" : "—"}</td>
-                  <td>{k.enabled ? "Yes" : "No"}</td>
+                  <td>{k.enabled === null ? "Unknown" : k.enabled ? "Yes" : "No"}</td>
                 </tr>
               ))}
             </tbody>
@@ -101,9 +108,10 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
 
       <section class="int">
         <h2>Environments</h2>
-        <p class="int__lead">Configurations compiled into the production portal's script, test and development included.</p>
+        <p class="int__lead">Configurations found in the portal scripts. The label marks the API address used by this dashboard.</p>
         {internals && !internals.ok && <p class="is-err">{internals.error}</p>}
         {!internals && <p class="muted">Reading the portal's scripts…</p>}
+        {x && !x.environments.length && <p class="muted">Couldn’t identify any configurations in this build.</p>}
         {x && (
           <>
             <div class="int__envs">
@@ -111,12 +119,12 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
                 <div key={`${e.apiRoot}|${e.clientId}|${e.signInPolicy}`} class="int__env">
                   <p class="int__env-head">
                     <code>{e.apiRoot}</code>
-                    {e.apiRoot === API_ROOT && <span class="int__tag">This portal</span>}
+                    {e.apiRoot === API_ROOT && <span class="int__tag">Dashboard API</span>}
                   </p>
                   <dl>
                     <dt>Sign-in policy</dt>
                     <dd>{e.signInPolicy ?? "—"}</dd>
-                    <dt>Client id</dt>
+                    <dt>Client ID</dt>
                     <dd>
                       <code>{e.clientId ?? "—"}</code>
                     </dd>
@@ -132,7 +140,7 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
             </div>
             {x.apiHosts.length > 0 && (
               <>
-                <h3>API hosts the portal accepts</h3>
+                <h3>API hosts listed in the scripts</h3>
                 <ul class="int__hosts">
                   {x.apiHosts.map((h) => (
                     <li key={h}>
@@ -146,26 +154,29 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
         )}
       </section>
 
-      {s && s.flags.length > 0 && (
+      {flagKeys.length > 0 && (
         <section class="int">
           <h2>Feature flags</h2>
-          <p class="int__lead">The portal's switches, with MSRC's own descriptions. Role and allow lists are counted, not shown.</p>
+          <p class="int__lead">
+            {s && <>Published values ({values.size}). Role and access lists show counts only. </>}
+            {x && (described.length ? <>Script descriptions ({described.length}).</> : "Couldn’t read flag descriptions from the scripts.")}
+          </p>
           <table class="int__table int__table--flags">
             <thead>
               <tr>
                 <th>Flag</th>
-                <th>Value</th>
-                <th>What it does</th>
+                {s && <th>Public value</th>}
+                {described.length > 0 && <th>MSRC description</th>}
               </tr>
             </thead>
             <tbody>
-              {s.flags.map((f) => {
-                const info = x?.flagInfo[f.key];
+              {flagKeys.map((key) => {
+                const info = x?.flagInfo[key];
                 return (
-                  <tr key={f.key}>
+                  <tr key={key}>
                     <td>
                       <code>
-                        {f.key.split("_").map((part, i) => (
+                        {key.split("_").map((part, i) => (
                           <Fragment key={i}>
                             {i > 0 && (
                               <>
@@ -177,8 +188,8 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
                         ))}
                       </code>
                     </td>
-                    <td>{f.value || "—"}</td>
-                    <td>{info ? `${info.label}: ${info.description}` : ""}</td>
+                    {s && <td class="int__value">{values.has(key) ? values.get(key) || "Empty" : <span class="muted">Not published</span>}</td>}
+                    {described.length > 0 && <td class="int__description">{info ? <><strong>{info.label}</strong> {info.description}</> : "—"}</td>}
                   </tr>
                 );
               })}
@@ -189,12 +200,12 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
 
       {s && s.serverFlags.length > 0 && (
         <section class="int">
-          <h2>Server switches</h2>
-          <p class="int__lead">Back-end feature switches in the same file.</p>
+          <h2>Feature management</h2>
+          <p class="int__lead">Switches listed in the public settings file. Separate conditions can affect rollout.</p>
           <ul class="int__switches">
             {s.serverFlags.map((f) => (
-              <li key={f.id} class={f.enabled ? "is-on" : "is-off"}>
-                <code>{f.id}</code> <span>{f.enabled ? "on" : "off"}</span>
+              <li key={f.id} class={f.enabled === null ? "" : f.enabled ? "is-on" : "is-off"}>
+                <code>{f.id}</code> <span>{f.enabled === null ? "unknown" : f.enabled ? "on" : "off"}</span>
               </li>
             ))}
           </ul>
@@ -204,7 +215,7 @@ export function InternalsPage({ loadSettings, loadInternals }: Props) {
       {s && s.exploited.length > 0 && (
         <section class="int">
           <h2>Marked as actively exploited</h2>
-          <p class="int__lead">CVEs the Security Update Guide highlights as exploited in the wild.</p>
+          <p class="int__lead">CVEs highlighted in the public settings for the Security Update Guide. The list may be incomplete.</p>
           <ul class="int__hosts">
             {s.exploited.map((cve) => (
               <li key={cve}>

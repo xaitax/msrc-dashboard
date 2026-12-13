@@ -9,9 +9,11 @@ import { clock, dayLabel } from "../format";
 import { BoardDate } from "./BoardDate";
 import { CardClock } from "./CaseTime";
 import { CaseIcon } from "./CaseIcon";
-import { ChangeParts, ChangeText } from "./ChangeText";
+import { ChangeText } from "./ChangeText";
 import { activityIcon, boardCaseLabel, previewSummary } from "./eventStyle";
 import { StatusPill } from "./StageRail";
+import { CaseRegister } from "./CaseRegister";
+import { MessageIndicators } from "./MessageIndicators";
 
 export function CaseCard({ row, onOpen, showStatus }: { row: CaseRow; onOpen: (rn: string) => void; showStatus?: boolean }) {
   const tags = sortedTags(row.annotation.tags).join(", ");
@@ -27,7 +29,8 @@ export function CaseCard({ row, onOpen, showStatus }: { row: CaseRow; onOpen: (r
       }}>
       <span class="card__top">
         <span class="card__num">{boardCaseLabel(row)}</span>
-        {row.unseen && <span class="card__new" title="New since your last visit" />}
+        {row.unseen && <span class="card__new" role="img" aria-label="New since your last visit" title="New since your last visit" />}
+        <MessageIndicators row={row} />
         {showStatus && <StatusPill stage={row.stage} text={humanizeEnum(row.status)} />}
         {row.actionNeeded && (
           <span class="card__action" title="MSRC has put this case on hold until you reply">
@@ -166,67 +169,28 @@ export function Drafts({ drafts, unsavedNew, onOpenDraft, onNew }: { drafts: Dra
   );
 }
 
-function ClosedCases({ rows }: { rows: CaseRow[] }) {
-  if (!rows.length) return null;
-  return (
-    <section class="closed-register" aria-labelledby="closed-cases-title">
-      <h2 class="board-heading" id="closed-cases-title" tabIndex={-1}>Closed cases <span>{rows.length}</span></h2>
-      <div class="closed-register__table">
-        <table aria-labelledby="closed-cases-title">
-          <thead><tr><th scope="col">Case</th><th scope="col">Outcome</th><th scope="col">CVE</th><th scope="col">Last activity</th></tr></thead>
-          <tbody>
-            {rows.map((row) => {
-              const summary = row.lastChange ? changeTextParts(row.lastChange) : [row.lastChangeAt ? "Last portal activity" : "No activity recorded"];
-              const update = <span title={summary.join(" to ")}><ChangeParts parts={summary} /></span>;
-              const cve = row.cves.join(", ");
-              const outcome = row.stage.duplicate ? "Duplicate" : row.status === "COMPLETE_RESOLVED" ? "Resolved" : humanizeEnum(row.status) || "Closed";
-              const date = row.lastChangeAt ? <BoardDate at={row.lastChangeAt} title={new Date(row.lastChangeAt).toLocaleString()} /> : null;
-              return (
-                <tr key={row.reportNumber}>
-                  <th scope="row">
-                    <a class="closed-register__case" href={`#case=${row.reportNumber}`}>
-                      <span class="closed-register__id">{boardCaseLabel(row)}</span>
-                      <span class="closed-register__title" title={row.title || undefined}>{row.title || row.reportNumber}</span>
-                    </a>
-                    <span class="closed-register__compact">
-                      {cve && <span>{cve}</span>}
-                      {update}
-                      {date}
-                    </span>
-                  </th>
-                  <td><StatusPill stage={row.stage} text={outcome} /></td>
-                  <td class="closed-register__cve" title={cve || undefined}>{cve || "—"}</td>
-                  <td class="closed-register__activity"><div>{update}{date}</div></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
 export function Board({ board, onOpen, searching }: { board: ReturnType<typeof boardColumns>; onOpen: (rn: string) => void; searching: boolean }) {
   const { columns, closed, offBoard } = board;
+  const stages = searching ? columns.filter((c) => c.rows.length) : columns;
+  if (!stages.length && !closed.length && !offBoard.length) return <p class="empty">No matching cases.</p>;
   return (
     <div class="boardwrap">
-      <div class="board">
-        {columns.map((c) => (
+      {stages.length > 0 && <div class="board">
+        {stages.map((c) => (
           <section key={c.key} class={`col col--${c.key}`} aria-label={`${c.label}: ${c.rows.length}`}>
             <h2 class="board-heading col__head">
               {c.label}
               <span class="col__n">{c.rows.length}</span>
             </h2>
             <div class="col__cards">
-              {c.rows.length === 0 && <p class="col__empty">{searching ? "No matching cases" : "No cases in this stage"}</p>}
+              {c.rows.length === 0 && <p class="col__empty">No cases in this stage</p>}
               {c.rows.map((r) => (
                 <CaseCard key={r.reportNumber} row={r} onOpen={onOpen} />
               ))}
             </div>
           </section>
         ))}
-      </div>
+      </div>}
       {offBoard.length > 0 && (
         <section class="closed">
           <h2 class="closed__head">Other</h2>
@@ -237,7 +201,7 @@ export function Board({ board, onOpen, searching }: { board: ReturnType<typeof b
           </div>
         </section>
       )}
-      <ClosedCases rows={closed} />
+      <CaseRegister key={searching ? "filtered" : "all"} rows={closed} onOpen={onOpen} />
     </div>
   );
 }

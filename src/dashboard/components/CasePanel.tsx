@@ -3,6 +3,7 @@ import { feedbackUrl, humanizeEnum, MSRC_SENDER } from "../../core/derive";
 import type { CaseRow, ViewModel } from "../data";
 import { caseLabel, dayDate, when } from "../format";
 import { buildTimeline } from "../../core/timeline";
+import { attachmentLabel } from "../../core/attachment";
 import { CaseGuide } from "./CaseGuide";
 import { CaseFacts } from "./CaseFacts";
 import { CaseIcon } from "./CaseIcon";
@@ -42,11 +43,8 @@ const REPORT_FIELDS: [string, string][] = [
   ["acknowledgement", "Acknowledgement"],
 ];
 
-function val(v: unknown): string {
-  if (v === null || v === undefined || v === "") return "—";
-  if (Array.isArray(v)) return v.length ? v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ") : "—";
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
+function fileStatus(value: unknown): string {
+  return attachmentLabel(value, typeof value === "string" && value.trim() ? value : "—");
 }
 
 export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row: CaseRow; view: ViewModel; onAnnotationChange: () => void; onSelectTag: (tag: string) => void }) {
@@ -256,14 +254,14 @@ export function CasePanel({ row, view, onAnnotationChange, onSelectTag }: { row:
             {tab === "files" && (row.record.files.length ? (
               <table class="files">
                 <thead>
-                  <tr><th scope="col">Name</th><th scope="col">Uploaded</th><th scope="col">Status</th></tr>
+                  <tr><th scope="col">Name</th><th scope="col">Date</th><th scope="col">Status</th></tr>
                 </thead>
                 <tbody>
                   {row.record.files.map((f) => (
                     <tr key={f.id}>
                       <td><span class="files__name"><CaseIcon name="file" />{f.name}</span></td>
                       <td>{when(f.createdOn)}</td>
-                      <td>{val(f.raw["uploadStatus"])}</td>
+                      <td>{fileStatus(f.raw["uploadStatus"])}</td>
                     </tr>
                   ))}
                 </tbody>

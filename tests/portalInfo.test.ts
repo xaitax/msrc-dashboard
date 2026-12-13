@@ -25,6 +25,11 @@ describe("the portal's public settings", () => {
     const { fetch } = fakeFetch({});
     await expect(loadSettings(fetch, NOW)).rejects.toThrow("portal settings: HTTP 404");
   });
+
+  it("doesn't treat an unexpected response as a full set of unpublished values", async () => {
+    const { fetch } = fakeFetch({ "https://msrc.microsoft.com/config/appsettings.json": '{"unrelated":true}' });
+    await expect(loadSettings(fetch, NOW)).rejects.toThrow("No Researcher Portal settings found");
+  });
 });
 
 describe("the portal's internals", () => {

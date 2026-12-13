@@ -14,13 +14,18 @@ export interface PortalInternals {
 }
 
 async function get(fetch: typeof globalThis.fetch, url: string, what: string): Promise<string> {
-  const r = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const r = await fetch(url, { credentials: "omit", cache: "no-cache", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!r.ok) throw new Error(`${what}: HTTP ${r.status}`);
   return r.text();
 }
 
 export async function loadSettings(fetch: typeof globalThis.fetch, now = new Date()): Promise<PortalSettings> {
-  return parseAppSettings(JSON.parse(await get(fetch, SETTINGS_URL, "portal settings")), now);
+  const raw: unknown = JSON.parse(await get(fetch, SETTINGS_URL, "portal settings"));
+  if (!raw || typeof raw !== "object" || !Object.keys(raw).some((key) =>
+    key.startsWith("frontend:RP_") || key.startsWith("AzureOpenAI:") || key === "feature_management" || key === "frontend:SUG_ActivelyExploitedCves")) {
+    throw new Error("No Researcher Portal settings found.");
+  }
+  return parseAppSettings(raw, now);
 }
 
 /** The portal page → its main script → the chunks holding environments,

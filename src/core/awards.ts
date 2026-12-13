@@ -53,29 +53,41 @@ export interface AwardSummary {
 
 type Dated = AwardRow & { at: number };
 
+export function pointsOf(c: CaseRecord): number | null {
+  for (const value of [c.list.raw["casePoint"], c.detail?.["casePoint"]]) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+/** The list can move first. Only show an amount from the same award state. */
+export function caseBounty(c: CaseRecord): Pick<AwardRow, "status" | "amount" | "program"> | null {
+  const b = c.detail?.["bounty"] as RawObject | null | undefined;
+  const detailStatus = typeof b?.["status"] === "string" ? b["status"] : null;
+  const status = c.list.bountyStatus ?? detailStatus;
+  if (!status) return null;
+  const value = detailStatus === status ? b?.["amount"] : null;
+  const amount = typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  const program = typeof b?.["program"] === "string" && b["program"] ? b["program"] : null;
+  return { status, amount, program };
+}
+
 export function awardSummary(cases: CaseRecord[]): AwardSummary {
   const awarded: Dated[] = [];
   const underReview: Dated[] = [];
   let missingDetails = 0;
   for (const c of cases) {
     if (!c.detail || !Object.hasOwn(c.detail, "bounty")) missingDetails++;
-    const b = c.detail?.["bounty"] as RawObject | null | undefined;
-    const detailStatus = typeof b?.["status"] === "string" ? b["status"] : null;
-    // A fresh list can report an award before its detail snapshot catches up.
-    const status = c.list.bountyStatus ?? detailStatus;
-    if (!status || (!AWARDED.has(status) && status !== UNDER_REVIEW)) continue;
-    const value = detailStatus === status ? b?.["amount"] : null;
-    const amount = typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+    const bounty = caseBounty(c);
+    if (!bounty || (!AWARDED.has(bounty.status) && bounty.status !== UNDER_REVIEW)) continue;
     const row: Dated = {
       reportNumber: c.reportNumber,
       ticketNumber: c.list.ticketNumber,
       title: caseTitle(c),
-      amount,
-      program: typeof b?.["program"] === "string" && b["program"] ? b["program"] : null,
-      status,
+      ...bounty,
       at: Date.parse(c.list.createdOn ?? "") || 0,
     };
-    if (status === UNDER_REVIEW) underReview.push(row);
+    if (row.status === UNDER_REVIEW) underReview.push(row);
     else awarded.push(row);
   }
   awarded.sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1) || b.at - a.at);

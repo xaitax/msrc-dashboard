@@ -3,8 +3,8 @@ import { humanizeEnum, isClosed } from "../src/core/derive";
 
 
 describe("isClosed", () => {
-  it("treats the COMPLETE family as closed", () => {
-    for (const s of ["COMPLETE", "COMPLETE_RESOLVED", "COMPLETE_NA", "COMPLETE_DUPLICATE"]) expect(isClosed(s)).toBe(true);
+  it("treats CLOSED and the COMPLETE family as closed", () => {
+    for (const s of ["CLOSED", "COMPLETE", "COMPLETE_RESOLVED", "COMPLETE_NA", "COMPLETE_DUPLICATE"]) expect(isClosed(s)).toBe(true);
   });
   it("treats everything else as open", () => {
     for (const s of ["NEW", "REVIEW_REPRO", "DEVELOP_DUPLICATE", "PRE_RELEASE", "DRAFT", null]) expect(isClosed(s)).toBe(false);
@@ -48,5 +48,12 @@ describe("feedbackUrl", () => {
     expect(_feedbackUrl(c({ state: "Active", url: "https://evilmicrosoft.com/x" }))).toBeNull();
     expect(_feedbackUrl(c({ state: "Active", url: "javascript:alert(1)" }))).toBeNull();
     expect(_feedbackUrl(c(null))).toBeNull();
+  });
+  it("uses the detail survey only when the list omits the field", () => {
+    const active = { state: "Active", url: "https://customervoice.microsoft.com/survey" };
+    const detail = { csatSurveyLink: active };
+    expect(_feedbackUrl({ list: { raw: {} }, detail })).toBe(active.url);
+    expect(_feedbackUrl({ ...c(null), detail })).toBeNull();
+    expect(_feedbackUrl({ ...c({ ...active, state: "Expired" }), detail })).toBeNull();
   });
 });

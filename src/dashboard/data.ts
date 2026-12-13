@@ -1,5 +1,5 @@
 // View model for the dashboard: pure derivation from the store's contents.
-import { awardSummary, type AwardSummary } from "../core/awards";
+import { awardSummary, pointsOf, type AwardSummary } from "../core/awards";
 import { caseClock, type CaseClock } from "../core/caseClock";
 import { normalizeFlagEvent } from "../core/diff";
 import { extractCves, msrcNamedCves } from "../core/cve";
@@ -12,7 +12,12 @@ import type { CaseAnnotation, CaseRecord, ChangeEvent, DraftRef, ThreadMessage, 
 import { getAllCases, getCaseAnnotations, getEvents, getMessages, getMeta, META } from "../store/db";
 import { dayLabel } from "./format";
 
-
+// A missing worker reply says nothing about the user's MSRC sign-in. Keep this
+// distinction local to the UI so it can never become a stored auth state.
+export type DashboardState = Omit<AppState, "auth"> & {
+  auth: AppState["auth"] | "unavailable";
+  missingSites?: string[];
+};
 
 export interface Stage {
   index: number; // -1 = not on the rail (draft/submitted/unknown)
@@ -20,7 +25,7 @@ export interface Stage {
 }
 
 export function stageOf(status: string | null | undefined): Stage {
-  const s = status ?? "";
+  const s = status === "CLOSED" ? "COMPLETE" : status ?? "";
   const index = PIPELINE.findIndex(({ prefix: p }) => s === p || s.startsWith(p + "_"));
   return { index, duplicate: s.endsWith("_DUPLICATE") };
 }
@@ -73,7 +78,7 @@ export interface ViewModel {
   history: StatusHistory;
   rows: CaseRow[];
   annotations: CaseAnnotation[];
-  state: AppState;
+  state: DashboardState;
   messages: ThreadMessage[];
   events: ChangeEvent[];
   drafts: DraftRef[]; // portal drafts, newest edit first
@@ -116,13 +121,6 @@ export function groupFeed(events: ChangeEvent[], now: Date, days: number | null)
   return feed;
 }
 
-function pointsOf(c: CaseRecord): number | null {
-  for (const value of [c.list.raw["casePoint"], c.detail?.["casePoint"]]) {
-    if (typeof value === "number" && Number.isFinite(value)) return value;
-  }
-  return null;
-}
-
 /** Values currently recorded on the cases. Submission quarters describe the cases only. */
 export function pointsSummary(rows: CaseRow[]): PointsSummary {
   const q = new Map<string, { year: number; quarter: number; points: number; cases: number }>();
@@ -155,7 +153,7 @@ export function buildView(
   cases: CaseRecord[],
   msgs: ThreadMessage[],
   events: ChangeEvent[],
-  state: AppState,
+  state: DashboardState,
   history: StatusHistory = {},
   drafts: DraftRef[] = [],
   pub: { publicCves?: PublicCve[]; cveLinks?: CveLinks } = {},
@@ -182,7 +180,7 @@ export function buildView(
     const statusChange = unseen.find((e) => e.type === "status");
     const prevStatus = statusChange && typeof statusChange.oldValue === "string" ? statusChange.oldValue : undefined;
     const lastChange = evs[0] ?? null;
-    const closed = isClosed(status) || status === "CLOSED";
+    const closed = isClosed(status);
     const caseMsgs = msgsByCase.get(c.reportNumber) ?? [];
     const casePublic = publicCves.byCase[c.reportNumber] ?? [];
     const advisoryCves = new Set((namedCves[c.reportNumber] ?? []).filter((id) => !Object.hasOwn(links, id)));
@@ -215,7 +213,7 @@ export function buildView(
       publicCves: casePublic,
       clock,
       unseen: unseen.length > 0,
-      closed: isClosed(status),
+      closed,
       points: pointsOf(c),
       record: c,
       annotation: annotationsByCase.get(c.reportNumber) ?? { reportNumber: c.reportNumber, note: "", tags: [] },
@@ -235,7 +233,33 @@ export function pinUnseen(events: ChangeEvent[], pinned: ReadonlySet<string>): C
   return pinned.size ? events.map((e) => (pinned.has(e.key) ? { ...e, seen: false } : e)) : events;
 }
 
-const EMPTY_STATE: AppState = { auth: "signed_out", lastSyncAt: null, lastError: null, syncing: false, baselineDone: false, progress: null, sessionExpiresAt: null, sessionStartedAt: null, lastSessionLengthMs: null };
+const UNAVAILABLE: DashboardState = { auth: "unavailable", lastSyncAt: null, lastError: null, syncing: false, baselineDone: false, progress: null, sessionExpiresAt: null, sessionStartedAt: null, lastSessionLengthMs: null };
+
+async function workerState(): Promise<AppState | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      send<AppState>({ type: "state:get" }),
+      new Promise<undefined>((resolve) => { timer = setTimeout(resolve, 5000); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function dashboardState(): Promise<DashboardState> {
+  const state = await workerState();
+  if (!state) return UNAVAILABLE;
+  if (state.auth !== "signed_out" && !state.lastError) return state;
+  // Only report a restriction when the browser confirms it. Never request access.
+  try {
+    const origins: string[] = chrome.runtime.getManifest().host_permissions ?? [];
+    const allowed = await Promise.all(origins.map((origin) => chrome.permissions.contains({ origins: [origin] })));
+    const missingSites = origins.filter((_, i) => !allowed[i]).map((origin) => new URL(origin).hostname);
+    if (missingSites.length) return { ...state, missingSites };
+  } catch { /* Site access diagnostics are optional. */ }
+  return state;
+}
 
 export async function loadView(): Promise<ViewModel> {
   const [cases, msgs, events, history, drafts, publicMeta, cveLinks, annotations, state] = await Promise.all([
@@ -247,7 +271,7 @@ export async function loadView(): Promise<ViewModel> {
     getMeta<PublicMeta>(META.publicCves),
     getMeta<CveLinks>(META.cveLinks),
     getCaseAnnotations(),
-    send<AppState>({ type: "state:get" }),
+    dashboardState(),
   ]);
-  return buildView(cases, msgs, events, state ?? EMPTY_STATE, history ?? {}, drafts ?? [], { publicCves: publicMeta?.items ?? [], cveLinks: cveLinks ?? {} }, new Date(), annotations);
+  return buildView(cases, msgs, events, state, history ?? {}, drafts ?? [], { publicCves: publicMeta?.items ?? [], cveLinks: cveLinks ?? {} }, new Date(), annotations);
 }

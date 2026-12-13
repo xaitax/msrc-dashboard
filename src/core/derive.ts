@@ -3,9 +3,9 @@ import type { CaseRecord, ChangeEvent } from "../shared/types";
 import { decodeEntities } from "./text";
 
 /** Report statuses seen in the portal bundle: NEW, REVIEW_REPRO, DEVELOP, PRE_RELEASE,
- *  COMPLETE (+ _DUPLICATE/_RESOLVED/_NA variants), DRAFT, SUBMITTED. */
+ *  COMPLETE (+ _DUPLICATE/_RESOLVED/_NA variants), CLOSED, DRAFT, SUBMITTED. */
 export function isClosed(status: string | null | undefined): boolean {
-  return typeof status === "string" && status.startsWith("COMPLETE");
+  return status === "CLOSED" || (typeof status === "string" && status.startsWith("COMPLETE"));
 }
 
 /** MSRC's case pipeline, in order: status prefix, style key, label. */
@@ -46,12 +46,20 @@ export function humanizeEnum(v: string | null | undefined): string {
 
 export const MSRC_SENDER = "MSRC";
 
-/** The case title as plain text (MSRC sends HTML entities). */
-export const caseTitle = (c: CaseRecord): string => decodeEntities(String(c.detail?.["title"] ?? c.list.title ?? ""));
+/** The portal uses the list summary when a report has no title. */
+export function caseTitle(c: CaseRecord): string {
+  for (const value of [c.detail?.["title"], c.list.title, c.list.raw["summary"]]) {
+    if (typeof value !== "string") continue;
+    const title = decodeEntities(value).trim();
+    if (title) return title;
+  }
+  return "Untitled report";
+}
 
-/** The current status: the full report's if fetched, else the list row's. */
-export const caseStatus = (c: CaseRecord): string | null => (c.detail?.["status"] as string | null | undefined) ?? c.list.status;
-export const caseStatusReason = (c: CaseRecord): string | null => (c.detail?.["statusReason"] as string | null | undefined) ?? c.list.statusReason;
+/** The portal list can move before the details, including clearing a request for information. */
+export const caseStatus = (c: CaseRecord): string | null => c.list.status ?? (c.detail?.["status"] as string | null | undefined) ?? null;
+export const caseStatusReason = (c: CaseRecord): string | null => Object.hasOwn(c.list.raw, "statusReason")
+  ? c.list.statusReason : c.list.statusReason ?? (c.detail?.["statusReason"] as string | null | undefined) ?? null;
 
 /** The name researchers use for a case: its MSRC ticket number, else the VULN id. */
 export const caseLabel = (c: { ticketNumber: string | null; reportNumber: string }): string => c.ticketNumber || c.reportNumber;
@@ -83,18 +91,17 @@ export function messageTopics(m: { raw: Record<string, unknown> }): string[] {
 /** MSRC's satisfaction survey for a case, while it is open. Only an https
  *  address on a Microsoft host counts. */
 export function feedbackUrl(c: { list: { raw: Record<string, unknown> }; detail?: Record<string, unknown> | null }): string | null {
-  for (const link of [c.list.raw["csatSurveyLink"], c.detail?.["csatSurveyLink"]]) {
-    if (!link || typeof link !== "object") continue;
-    const { url, state } = link as { url?: unknown; state?: unknown };
-    if (state !== "Active" || typeof url !== "string") continue;
-    try {
-      const u = new URL(url);
-      if (u.protocol === "https:" && /(^|\.)microsoft\.com$/.test(u.hostname)) return u.href;
-    } catch {
-      // not a URL
-    }
+  // The list can remove or expire a survey before the next detail refresh.
+  const link = Object.hasOwn(c.list.raw, "csatSurveyLink") ? c.list.raw["csatSurveyLink"] : c.detail?.["csatSurveyLink"];
+  if (!link || typeof link !== "object") return null;
+  const { url, state } = link as { url?: unknown; state?: unknown };
+  if (typeof state !== "string" || state.toLowerCase() !== "active" || typeof url !== "string") return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && /(^|\.)microsoft\.com$/.test(u.hostname) ? u.href : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /** A change the researcher hasn't seen and didn't make. */

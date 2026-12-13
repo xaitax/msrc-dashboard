@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.2 (2026-12-13)
+
+### Added
+
+- **Cases.** Filter by stage, drafts, unread portal messages or flags. Search products, status reasons, impact, bounty status, dates and points. Sort by portal modification time, submission date or points.
+- **Case details.** See the status reason, external tracking ID, AI harm category and individual product components when available. Search by component name or version.
+
+### Changed
+
+- **Cases overview.** Closed cases appear in a collapsible table below the board. The Closed cases shortcut also reopens the table.
+- **Profile.** Grouped public recognition and account details, added theme previews and a direct link to edit your MSRC profile. You can hide email and location again without leaving the page.
+
+### Fixed
+
+- **Portal internals.** The page opens before the first sync and distinguishes published AI settings from actual report outcomes. Flags described only in the portal scripts now show “Not published” in the value column.
+- **Attachments.** Case timelines and draft file lists show failed and in-progress uploads. Only completed uploads are labelled as uploaded.
+- **Case details.** Closed reports no longer count as active. The latest list takes precedence for status, requests for information, survey availability and unread counts. Awards and points now agree across case details, Recognition and export when details lag.
+- **Sign-in status.** The dashboard checks again when you return from the portal. It now distinguishes a missing background response, blocked site access and a sign-in that needs renewing. You can retry the check from the dashboard.
+- **First sync.** Progress updates stay visible during fast syncs. Accounts with no submitted cases now reach the board and can open drafts after sync finishes.
+
 ## 0.6.1 (2026-12-11)
 
 ### Fixed

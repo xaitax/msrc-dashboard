@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardColumns, sinceStrip } from "../src/dashboard/board";
+import { boardColumns, compareCases, sinceStrip } from "../src/dashboard/board";
 import { publicEditions } from "../src/core/recognition";
 import { buildView, groupFeed } from "../src/dashboard/data";
 import type { AppState } from "../src/shared/protocol";
@@ -160,6 +160,35 @@ describe("MSRC archive periods", () => {
 import { caseViewCounts, inCaseView } from "../src/dashboard/board";
 
 describe("case views (the portal's summary tiles)", () => {
+  it("uses current report statuses, flags and message counts independently of local activity", () => {
+    const cases = [
+      caseRec("VULN-1", { status: "NEW", statusReason: "ADDITIONAL_INFORMATION_NEEDED", isFlagged: true, unreadMessageCount: 3 },
+        { list: { status: "CLOSED", statusReason: null, unreadMessageCount: 0, raw: { isFlagged: false } } }),
+      caseRec("VULN-2", null, { list: { status: "PRE_RELEASE_DUPLICATE", unreadMessageCount: 2, raw: { isFlagged: true } } }),
+      caseRec("VULN-3", null, { list: { status: "UNKNOWN" } }),
+    ];
+    const v = buildView(cases, [], [ev("VULN-1", "2026-12-11T08:30Z")], STATE);
+    const filtered = (key: Parameters<typeof inCaseView>[1]) => v.rows.filter(r => inCaseView(r, key, now)).map(r => r.reportNumber);
+    expect(filtered("attention")).toEqual([]);
+    expect(filtered("pending")).toEqual(["VULN-3"]);
+    expect(filtered("closed")).toEqual(["VULN-1"]);
+    expect(filtered("developing")).toEqual(["VULN-2"]);
+    expect(filtered("flagged")).toEqual(["VULN-2"]);
+    expect(filtered("unread")).toEqual(["VULN-2"]);
+    expect(v.unseen).toBe(1);
+  });
+
+  it("sorts portal dates separately from local events and ranks zero points before unknown", () => {
+    const v = buildView([
+      caseRec("VULN-1", null, { list: { createdOn: "2026-11-01", lastActivityOn: "2026-11-02" } }),
+      caseRec("VULN-2", null, { list: { createdOn: "2026-10-01", lastActivityOn: "2026-12-10", raw: { casePoint: 0 } } }),
+    ], [], [ev("VULN-1", "2026-12-11T08:30Z")], STATE);
+    const first = (key: Parameters<typeof compareCases>[2]) => [...v.rows].sort((a,b) => compareCases(a,b,key))[0]?.reportNumber;
+    expect(first("created")).toBe("VULN-1");
+    expect(first("recent")).toBe("VULN-1");
+    expect(first("modified")).toBe("VULN-2");
+    expect(first("points")).toBe("VULN-2");
+  });
   const now = Date.parse("2026-12-11T10:00:00Z");
   const view = buildView(
     [
@@ -177,6 +206,6 @@ describe("case views (the portal's summary tiles)", () => {
     expect(ids("recent")).toEqual(["VULN-2", "VULN-3"]);
     expect(ids("active")).toEqual(["VULN-1", "VULN-2"]);
     expect(ids("all")).toHaveLength(4);
-    expect(caseViewCounts(view.rows, now)).toEqual({ attention: 1, recent: 2, active: 2 });
+    expect(caseViewCounts(view.rows, now)).toEqual({ attention: 1, recent: 2, active: 2, pending: 0, reviewing: 1, developing: 1, closed: 2, unread: 0, flagged: 0 });
   });
 });

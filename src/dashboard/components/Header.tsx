@@ -1,14 +1,13 @@
-import type { AppState } from "../../shared/protocol";
 import { formatUsd } from "../../core/awards";
 import { ago, sessionLine } from "../format";
-import type { ViewModel } from "../data";
+import type { DashboardState, ViewModel } from "../data";
 import { CaseIcon } from "./CaseIcon";
 import { Progress } from "./Progress";
 
 export type Page = "cases" | "activity" | "recognition" | "profile";
 
 interface Props {
-  state: AppState;
+  state: DashboardState;
   page: Page | "case" | "new" | "draft" | "internals";
   onPage: (p: Page) => void;
   /** The title: back to the cases board, search cleared. */
@@ -55,12 +54,13 @@ export function Header(p: Props) {
   const partialPoints = totals && (!s.baselineDone || totals.points.missing > 0);
   const partialAwards = totals && (!s.baselineDone || totals.awards.missingAmounts > 0 || totals.awards.missingDetails > 0);
   const lastSync = s.lastSyncAt === null ? "Not synced yet" : `Synced ${Date.now() - s.lastSyncAt < 60_000 ? "just now" : ago(s.lastSyncAt)}`;
-  const status = s.syncing ? "Syncing…" : s.lastError ? "Sync failed" : lastSync;
+  const status = s.auth === "unavailable" ? "Status unavailable" : s.syncing ? "Syncing…" : s.lastError ? "Sync failed" : lastSync;
+  const action = s.auth === "ok" ? "Sync now" : "Check sign-in status";
   const syncTitle = [
-    "Sync now",
+    action,
     s.lastError,
     s.lastSyncAt ? `Last sync ${new Date(s.lastSyncAt).toLocaleString()}` : null,
-    sessionLine(s),
+    s.auth === "ok" ? sessionLine(s) : null,
   ].filter(Boolean).join("\n");
   const active = p.page === "case" ? "cases" : p.page === "new" || p.page === "draft" || p.page === "internals" ? null : p.page;
   return (
@@ -121,7 +121,7 @@ export function Header(p: Props) {
           {s.progress && s.baselineDone
             ? <Progress p={s.progress} />
             : <span class="top__sync-state">{status}</span>}
-          <button type="button" class="top__sync-button" onClick={p.onSync} disabled={s.syncing} title={syncTitle} aria-label={`Sync now. ${status}`}>
+          <button type="button" class="top__sync-button" onClick={p.onSync} disabled={s.syncing} title={syncTitle} aria-label={`${action}. ${status}`}>
             <Icon name="sync" />
           </button>
         </div>

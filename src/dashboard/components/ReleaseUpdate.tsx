@@ -30,11 +30,13 @@ export function ReleaseDetails({ update }: { update: ReleaseUpdate }) {
 
   return (
     <div class="profile-release">
-      <div class="profile-release__version">
-        <span>Installed version <strong>{update.installed}</strong></span>
+      <div class="profile-release__actions">
+        <span class="release-status muted" role="status">
+          {!update.checking && !update.available && !update.result?.unavailable && update.result?.latestTag && <CaseIcon name="check" />}
+          {status}
+        </span>
         <button type="button" class="link" disabled={update.checking} onClick={() => void update.check(true)}>Check for updates</button>
       </div>
-      <p class="release-status muted" role="status">{status}</p>
       {update.available && (
         <>
           <p><ReleaseLink tag={update.available} /></p>

@@ -62,6 +62,7 @@ export interface DraftFile {
   id: string;
   name: string;
   createdOn: string | null;
+  uploadStatus?: string;
 }
 
 export interface ReportAnalysis {
@@ -133,6 +134,7 @@ const fileOf = (f: Record<string, unknown>): DraftFile => ({
   id: String(f["id"] ?? ""),
   name: String(f["name"] ?? f["fileName"] ?? "attachment"),
   createdOn: typeof f["createdOn"] === "string" ? f["createdOn"] : null,
+  uploadStatus: typeof f["uploadStatus"] === "string" ? f["uploadStatus"] : undefined,
 });
 
 export function createReportApi(d: ReportApiDeps) {

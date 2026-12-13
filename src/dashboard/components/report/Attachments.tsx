@@ -1,6 +1,7 @@
 // Attachments on a draft. Files are encrypted in the page and uploaded one by
 // one after a confirmation, because MSRC offers no way to remove a file again.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { attachmentLabel } from "../../../core/attachment";
 import type { DraftFile, ReportApi } from "../../reportApi";
 import { when } from "../../format";
 import { fmtSize } from "../../format";
@@ -124,8 +125,9 @@ export function Attachments({ api, reportNumber, onCount, onPending }: { api: Re
       ) : (
         <ul class="flist">
           {files.map((f) => (
-            <li key={f.id}>
+            <li key={f.id} class={f.uploadStatus === "failed" ? "is-failed" : f.uploadStatus === "completed" ? "is-done" : undefined}>
               <span class="flist__name">{f.name}</span>
+              <span class="flist__state">{attachmentLabel(f.uploadStatus)}</span>
               <span class="muted">{f.createdOn ? when(f.createdOn) : ""}</span>
             </li>
           ))}

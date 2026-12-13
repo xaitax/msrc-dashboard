@@ -48,18 +48,45 @@ describe("the portal's public settings", () => {
     expect(parseAppSettings({ ...SETTINGS, "frontend:RP_SiteBanners": "not json" }, NOW).banners).toEqual([]);
   });
 
-  it("describes MSRC's AI pre-screening", () => {
+  it("preserves the deployment and category names without assigning outcomes", () => {
     expect(info.classifier).toEqual({
-      model: "model-x",
+      deployment: "model-x",
       reasoningEffort: "low",
       confidenceThreshold: 0.65,
       endpoints: ["https://one.example.com/", "https://two.example.com/"],
       categories: [
-        { name: "[Tier 1] Malware/Virus Submission (Close)", enabled: false, closes: true },
-        { name: "[VRR NCR] Piracy (Close)", enabled: true, closes: true },
-        { name: "Other", enabled: true, closes: false },
+        { name: "[Tier 1] Malware/Virus Submission (Close)", enabled: false },
+        { name: "[VRR NCR] Piracy (Close)", enabled: true },
+        { name: "Other", enabled: true },
       ],
     });
+  });
+
+  it("distinguishes a zero threshold from a missing or invalid value", () => {
+    const threshold = (v: unknown) => parseAppSettings({ "AzureOpenAI:ConfidenceThreshold": v }).classifier?.confidenceThreshold;
+    for (const v of [null, undefined, false, "", " ", -0.01, 80, "unknown"]) expect(threshold(v)).toBeNull();
+    expect(threshold("0")).toBe(0);
+    expect(threshold(1)).toBe(1);
+    expect(threshold("0.675")).toBe(0.675);
+  });
+
+  it("reads boolean and string switches consistently and keeps missing values unknown", () => {
+    const s = parseAppSettings({
+      "frontend:RP_SystemAlert_Show": true, "frontend:RP_SystemAlert_Content": "Update",
+      "AzureOpenAI:CategoryToggles:A": " True ", "AzureOpenAI:CategoryToggles:B": null,
+      feature_management: { feature_flags: [{ id: "A", enabled: "true" }, { id: "B" }, { id: "C", enabled: "FALSE" }] },
+    });
+    expect(s.alert?.content).toBe("Update");
+    expect(s.classifier?.categories.map((c) => c.enabled)).toEqual([true, null]);
+    expect(s.serverFlags.map((f) => f.enabled)).toEqual([true, null, false]);
+  });
+
+  it("counts only nonempty entries in array and CSV list settings", () => {
+    for (const value of [null, [], "[]", " , ", ["", " "]]) {
+      expect(parseAppSettings({ "frontend:RP_X_Roles": value }).flags[0]?.value).toBe("none");
+    }
+    expect(parseAppSettings({ "frontend:RP_X_AllowlistIds": '["one,two","three"]' }).flags[0]?.value).toBe("2 entries");
+    expect(parseAppSettings({ "frontend:RP_SystemAlert_Content": null }).flags[0]?.value).toBe("none");
   });
 
   it("lists the portal's feature flags, with role lists counted but never shown", () => {

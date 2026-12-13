@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildView, groupFeed, pinUnseen, stageOf } from "../src/dashboard/data";
+import { boardColumns, caseViewCounts } from "../src/dashboard/board";
 import type { AppState } from "../src/shared/protocol";
 import type { ChangeEvent } from "../src/shared/types";
 import { caseRec, msg } from "./helpers";
@@ -48,6 +49,14 @@ describe("buildView", () => {
     const r1 = v.rows.find((r) => r.reportNumber === "VULN-1")!;
     expect(r1.unseen).toBe(true);
     expect(v.rows.find((r) => r.reportNumber === "VULN-3")!).toMatchObject({ closed: true, cves: ["CVE-2026-55555"] });
+  });
+
+  it("puts CLOSED cases in the final stage and stops their clocks", () => {
+    const closed = caseRec("VULN-4", null, { list: { status: "CLOSED" } });
+    const { rows } = buildView([closed], [], [], STATE, {}, [], {}, NOW);
+    expect(rows[0]).toMatchObject({ status: "CLOSED", closed: true, stage: stageOf("COMPLETE"), clock: { open: false, deadline: null, quiet: null } });
+    expect(caseViewCounts(rows, NOW.getTime()).active).toBe(0);
+    expect(boardColumns(rows).closed).toEqual(rows);
   });
 
   it("corrects old flagged-message entries without making already-seen activity new", () => {
@@ -139,7 +148,15 @@ describe("pinUnseen", () => {
   });
 });
 
-describe("titles with HTML entities", () => {
+describe("case titles", () => {
+  it("uses the list title, summary, then an explicit fallback when the detail has no title", () => {
+    const displayTitle = (title: string, summary?: string) =>
+      buildView([caseRec("VULN-9", { title: "" }, { list: { title, raw: { summary } } })], [], [], STATE).rows[0]!.title;
+    expect(displayTitle("List title", "Summary")).toBe("List title");
+    expect(displayTitle("", "First &amp; second")).toBe("First & second");
+    expect(displayTitle("")).toBe("Untitled report");
+  });
+
   it("decodes them for display", () => {
     const c = [caseRec("VULN-9", { status: "NEW", title: "App Management&#39;s missing DLL &amp; more" }, { list: { status: "NEW", title: "App Management&#39;s missing DLL &amp; more" } })];
     expect(buildView(c, [], [], STATE).rows[0]!.title).toBe("App Management's missing DLL & more");
